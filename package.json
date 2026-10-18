@@ -1,9 +1,10 @@
 {
   "name": "shekak-app",
   "version": "1.0.0",
-  "description": "An Electron application with React and TypeScript",
+  "productName": "دفتر الشكك",
+  "description": "برنامج إدارة حسابات الآجل والشكك للمحلات التجارية",
   "main": "./out/main/index.js",
-  "author": "example.com",
+  "author": "Shekak",
   "homepage": "https://electron-vite.org",
   "scripts": {
     "format": "prettier --write .",
@@ -14,11 +15,11 @@
     "start": "electron-vite preview",
     "dev": "electron-vite dev",
     "build": "npm run typecheck && electron-vite build",
-    "postinstall": "install-electron && electron-builder install-app-deps",
+    "postinstall": "install-electron",
     "build:unpack": "npm run build && electron-builder --dir",
     "build:win": "npm run build && electron-builder --win",
-    "build:mac": "electron-vite build && electron-builder --mac",
-    "build:linux": "electron-vite build && electron-builder --linux"
+    "build:mac": "npm run build && electron-builder --mac",
+    "build:linux": "npm run build && electron-builder --linux"
   },
   "dependencies": {
     "@electron-toolkit/preload": "^3.0.2",
