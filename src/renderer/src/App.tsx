@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { Header } from './components/Header'
 import { StatsOverview } from './components/StatsOverview'
 import { CustomerSearch } from './components/CustomerSearch'
@@ -40,6 +40,17 @@ export function App(): React.JSX.Element {
   const [customerToDelete, setCustomerToDelete] = useState<CustomerWithBalance | null>(null)
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false)
   const [isExportingAllCustomers, setIsExportingAllCustomers] = useState<boolean>(false)
+
+  // Listen for database restored events from main process (Local restore or Dropbox restore)
+  useEffect(() => {
+    if (window.api?.onDatabaseRestored) {
+      const unsubscribe = window.api.onDatabaseRestored(() => {
+        refreshData()
+      })
+      return unsubscribe
+    }
+    return undefined
+  }, [refreshData])
 
   // Keep active customer data synchronized with the customer list
   const activeCustomer = selectedCustomerId

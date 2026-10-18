@@ -85,16 +85,50 @@ export interface DropboxStatus {
   isSyncing: boolean
 }
 
+export interface LocalDataSummary {
+  filePath: string
+  size: number
+  lastModified: string
+  customersCount: number
+  transactionsCount: number
+}
+
+export interface CloudDataSummary {
+  serverModified: string
+  clientModified?: string
+  size: number
+  rev?: string
+}
+
+export interface ConflictDetails {
+  local: LocalDataSummary
+  cloud: CloudDataSummary
+}
+
 export interface DropboxAuthResult {
   success: boolean
   accountName?: string | null
   accountEmail?: string | null
+  conflictDetected?: boolean
+  conflictDetails?: ConflictDetails | null
   error?: string
 }
 
 export interface DropboxSyncResult {
   success: boolean
   timestamp?: string
+  error?: string
+}
+
+export interface DropboxRestoreResult {
+  success: boolean
+  timestamp?: string
+  error?: string
+}
+
+export interface DropboxConflictCheckResult {
+  hasConflict: boolean
+  details?: ConflictDetails | null
   error?: string
 }
 
@@ -153,7 +187,10 @@ export interface ShekakAPI {
     getStatus: () => Promise<DropboxStatus>
     setSyncSettings: (settings: DropboxSyncSettings) => Promise<DropboxStatus>
     syncNow: () => Promise<DropboxSyncResult>
+    restoreFromCloud: () => Promise<DropboxRestoreResult>
+    checkConflict: () => Promise<DropboxConflictCheckResult>
   }
+  onDatabaseRestored: (callback: () => void) => () => void
 }
 
 declare global {

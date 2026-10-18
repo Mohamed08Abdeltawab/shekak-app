@@ -27,7 +27,8 @@ import {
 import { toast } from '@/lib/toast'
 import { formatDateTime } from '@/lib/utils'
 import type { DbStatus } from '../hooks/useCustomers'
-import type { DropboxStatus } from '../../../preload/index.d'
+import type { DropboxStatus, ConflictDetails } from '../../../preload/index.d'
+import { DropboxConflictDialog } from './DropboxConflictDialog'
 
 interface SettingsBackupDialogProps {
   isOpen: boolean
@@ -54,6 +55,12 @@ export function SettingsBackupDialog({
   const [isDisconnectingDropbox, setIsDisconnectingDropbox] = useState(false)
   const [isConfirmingDisconnect, setIsConfirmingDisconnect] = useState(false)
   const [isSyncingDropbox, setIsSyncingDropbox] = useState(false)
+
+  // Cloud Restore and Conflict Resolution state
+  const [isRestoringCloud, setIsRestoringCloud] = useState(false)
+  const [isConfirmingCloudRestore, setIsConfirmingCloudRestore] = useState(false)
+  const [isConflictOpen, setIsConflictOpen] = useState(false)
+  const [pendingConflict, setPendingConflict] = useState<ConflictDetails | null>(null)
 
   // Fetch Dropbox status whenever dialog opens
   const fetchDropboxStatus = async (): Promise<void> => {
@@ -128,12 +135,17 @@ export function SettingsBackupDialog({
     try {
       const res = await window.api.dropbox.connect()
       if (res.success) {
-        toast.success(
-          res.accountName
-            ? `تم ربط حساب Dropbox بنجاح (${res.accountName})`
-            : 'تم ربط حساب Dropbox بنجاح',
-          'تم الربط بنجاح'
-        )
+        if (res.conflictDetected && res.conflictDetails) {
+          setPendingConflict(res.conflictDetails)
+          setIsConflictOpen(true)
+        } else {
+          toast.success(
+            res.accountName
+              ? `تم ربط حساب Dropbox بنجاح (${res.accountName})`
+              : 'تم ربط حساب Dropbox بنجاح',
+            'تم الربط بنجاح'
+          )
+        }
         await fetchDropboxStatus()
       } else if (res.error) {
         toast.error(res.error, 'فشل ربط Dropbox')
@@ -143,6 +155,29 @@ export function SettingsBackupDialog({
       toast.error((err as Error).message || 'تعذر الاتصال بـ Dropbox', 'خطأ')
     } finally {
       setIsConnectingDropbox(false)
+    }
+  }
+
+  const handleRestoreFromCloud = async (): Promise<void> => {
+    setIsRestoringCloud(true)
+    try {
+      const res = await window.api.dropbox.restoreFromCloud()
+      if (res.success) {
+        setIsConfirmingCloudRestore(false)
+        toast.success(
+          'تم استرجاع قاعدة البيانات من Dropbox وتحديث كافة الشاشات بنجاح',
+          'تمت الاستعادة بنجاح'
+        )
+        await fetchDropboxStatus()
+        await onDataRestored()
+      } else {
+        toast.error(res.error || 'تعذر استرجاع النسخة السحابية', 'فشل الاسترجاع')
+      }
+    } catch (err) {
+      console.error('Cloud restore error:', err)
+      toast.error((err as Error).message || 'حدث خطأ أثناء استعادة النسخة السحابية', 'خطأ')
+    } finally {
+      setIsRestoringCloud(false)
     }
   }
 
@@ -218,7 +253,8 @@ export function SettingsBackupDialog({
   }
 
   return (
-    <Dialog
+    <>
+      <Dialog
       open={isOpen}
       onOpenChange={(open) =>
         !isRestoring && !isBackingUp && !isSyncingDropbox && !isConnectingDropbox && !open && onClose()
@@ -494,7 +530,56 @@ export function SettingsBackupDialog({
                   </div>
                 )}
 
-                {/* Last Sync Info & Error Warning */}
+                {/* On-Demand Cloud Restore Warning & Confirmation */}
+                {isConfirmingCloudRestore && (
+                  <div className="p-3 bg-amber-50 dark:bg-amber-950/60 rounded-xl border border-amber-300 dark:border-amber-800 space-y-2.5 animate-in fade-in">
+                    <div className="flex items-start gap-2 text-xs">
+                      <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-bold text-amber-900 dark:text-amber-100 block">
+                          تأكيد استرجاع النسخة السحابية من Dropbox:
+                        </span>
+                        <p className="text-amber-800 dark:text-amber-300 text-[11px] mt-0.5 leading-relaxed">
+                          سيتم تنزيل النسخة الاحتياطية واستبدال بيانات هذا الجهاز بالكامل بما هو محفوظ على Dropbox.
+                          سيتم إنشاء نسخة أمان طوارئ تلقائياً على هذا الجهاز قبل الاستبدال.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-end gap-2 pt-1">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setIsConfirmingCloudRestore(false)}
+                        disabled={isRestoringCloud}
+                        className="text-xs h-8"
+                      >
+                        إلغاء
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={handleRestoreFromCloud}
+                        disabled={isRestoringCloud}
+                        className="text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white gap-1.5 h-8"
+                      >
+                        {isRestoringCloud ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            <span>جاري التنزيل والاسترجاع...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Download className="h-3.5 w-3.5" />
+                            <span>نعم، استرجاع من السحابة الآن</span>
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Last Sync Info & Action Buttons */}
                 <div className="pt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t pt-3">
                   <div className="space-y-1">
                     <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -515,24 +600,38 @@ export function SettingsBackupDialog({
                     )}
                   </div>
 
-                  <Button
-                    type="button"
-                    onClick={handleSyncNow}
-                    disabled={isSyncingDropbox}
-                    className="gap-2 text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-xs shrink-0"
-                  >
-                    {isSyncingDropbox ? (
-                      <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        <span>جاري المزامنة...</span>
-                      </>
-                    ) : (
-                      <>
-                        <RefreshCw className="h-3.5 w-3.5 ml-1" />
-                        <span>مزامنة الآن</span>
-                      </>
-                    )}
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setIsConfirmingCloudRestore(true)}
+                      disabled={isSyncingDropbox || isRestoringCloud}
+                      className="gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-800 hover:bg-amber-50 dark:hover:bg-amber-950/40 h-9 px-3"
+                      title="استرجاع وتنزيل أحدث نسخة من Dropbox"
+                    >
+                      <Download className="h-3.5 w-3.5 ml-1" />
+                      <span>استرجاع من السحابة</span>
+                    </Button>
+
+                    <Button
+                      type="button"
+                      onClick={handleSyncNow}
+                      disabled={isSyncingDropbox || isRestoringCloud}
+                      className="gap-2 text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-xs shrink-0 h-9 px-3"
+                    >
+                      {isSyncingDropbox ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          <span>جاري المزامنة...</span>
+                        </>
+                      ) : (
+                        <>
+                          <RefreshCw className="h-3.5 w-3.5 ml-1" />
+                          <span>مزامنة الآن</span>
+                        </>
+                      )}
+                    </Button>
+                  </div>
                 </div>
               </div>
             )}
@@ -665,5 +764,22 @@ export function SettingsBackupDialog({
         </div>
       </DialogContent>
     </Dialog>
+
+    {/* Cloud Conflict Resolution Modal */}
+    <DropboxConflictDialog
+      isOpen={isConflictOpen}
+      conflictDetails={pendingConflict}
+      onClose={() => {
+        setIsConflictOpen(false)
+        setPendingConflict(null)
+      }}
+      onResolved={async () => {
+        setIsConflictOpen(false)
+        setPendingConflict(null)
+        await fetchDropboxStatus()
+        await onDataRestored()
+      }}
+    />
+  </>
   )
 }

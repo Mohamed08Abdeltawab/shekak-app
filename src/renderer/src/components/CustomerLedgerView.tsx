@@ -113,6 +113,17 @@ export function CustomerLedgerView({
     }
   }, [customer.id])
 
+  // Reload transactions if a database restore occurs while viewing ledger
+  useEffect(() => {
+    if (window.api?.onDatabaseRestored) {
+      const unsubscribe = window.api.onDatabaseRestored(() => {
+        void loadTransactions()
+      })
+      return unsubscribe
+    }
+    return undefined
+  }, [loadTransactions])
+
   // Recalculate live balance instantaneously from transactions
   const { liveBalance, totalDebts, totalPayments } = useMemo(() => {
     let debts = 0

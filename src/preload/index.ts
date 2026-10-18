@@ -69,7 +69,16 @@ const api = {
     getStatus: () => ipcRenderer.invoke('dropbox:getStatus'),
     setSyncSettings: (settings: DropboxSyncSettings) =>
       ipcRenderer.invoke('dropbox:setSyncSettings', settings),
-    syncNow: () => ipcRenderer.invoke('dropbox:syncNow')
+    syncNow: () => ipcRenderer.invoke('dropbox:syncNow'),
+    restoreFromCloud: () => ipcRenderer.invoke('dropbox:restoreFromCloud'),
+    checkConflict: () => ipcRenderer.invoke('dropbox:checkConflict')
+  },
+  onDatabaseRestored: (callback: () => void) => {
+    const subscription = (): void => callback()
+    ipcRenderer.on('database:restored', subscription)
+    return () => {
+      ipcRenderer.removeListener('database:restored', subscription)
+    }
   }
 }
 

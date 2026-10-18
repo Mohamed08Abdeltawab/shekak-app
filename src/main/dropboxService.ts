@@ -3,7 +3,7 @@ import { join } from 'path'
 import fs from 'fs'
 import http from 'http'
 import crypto from 'crypto'
-import { createDatabaseBackup } from './db'
+import { createDatabaseBackup, restoreDatabaseBackup, getLocalDatabaseMetadata } from './db'
 
 export const DROPBOX_APP_KEY = 'wqnvnf9va3fu53m'
 export const DROPBOX_REDIRECT_URI = 'http://localhost:8912/callback'
@@ -33,11 +33,55 @@ export interface DropboxSyncResult {
   error?: string
 }
 
+export interface LocalDataSummary {
+  filePath: string
+  size: number
+  lastModified: string
+  customersCount: number
+  transactionsCount: number
+}
+
+export interface CloudDataSummary {
+  serverModified: string
+  clientModified?: string
+  size: number
+  rev?: string
+}
+
+export interface ConflictDetails {
+  local: LocalDataSummary
+  cloud: CloudDataSummary
+}
+
 export interface DropboxAuthResult {
   success: boolean
   accountName?: string | null
   accountEmail?: string | null
+  conflictDetected?: boolean
+  conflictDetails?: ConflictDetails | null
   error?: string
+}
+
+export interface DropboxRestoreResult {
+  success: boolean
+  timestamp?: string
+  error?: string
+}
+
+export interface DropboxConflictCheckResult {
+  hasConflict: boolean
+  details?: ConflictDetails | null
+  error?: string
+}
+
+export interface DropboxFileMetadata {
+  name: string
+  pathLower: string
+  id: string
+  clientModified: string
+  serverModified: string
+  size: number
+  rev: string
 }
 
 interface StoredDropboxConfig {
@@ -426,13 +470,49 @@ export async function connectDropbox(
             currentConfig.lastSyncError = null
             saveConfig(currentConfig)
 
-            // Start auto sync background schedule if enabled
-            startAutoSyncTimer()
+            // Check if remote cloud backup already exists on Dropbox
+            let conflictDetected = false
+            let conflictDetails: ConflictDetails | null = null
+
+            try {
+              const remoteMeta = await getRemoteBackupMetadata()
+              if (remoteMeta) {
+                const localMeta = getLocalDatabaseMetadata()
+                conflictDetected = true
+                conflictDetails = {
+                  local: {
+                    filePath: localMeta.filePath,
+                    size: localMeta.size,
+                    lastModified: localMeta.lastModified,
+                    customersCount: localMeta.customersCount,
+                    transactionsCount: localMeta.transactionsCount
+                  },
+                  cloud: {
+                    serverModified: remoteMeta.serverModified,
+                    clientModified: remoteMeta.clientModified,
+                    size: remoteMeta.size,
+                    rev: remoteMeta.rev
+                  }
+                }
+                console.log(
+                  '[Dropbox] Existing cloud backup found during link. Triggering conflict resolution prompt.'
+                )
+              }
+            } catch (conflictCheckErr) {
+              console.warn('[Dropbox] Failed to check for cloud backup during link:', conflictCheckErr)
+            }
+
+            if (!conflictDetected) {
+              // Only start auto sync background schedule if no conflict detected
+              startAutoSyncTimer()
+            }
 
             finishWithResult({
               success: true,
               accountName,
-              accountEmail
+              accountEmail,
+              conflictDetected,
+              conflictDetails
             })
           } catch (exchangeErr) {
             console.error('Error during token exchange:', exchangeErr)
@@ -723,6 +803,224 @@ export async function syncDatabaseToDropbox(): Promise<DropboxSyncResult> {
       }
     } catch (cleanupErr) {
       console.warn('Failed to delete temporary sync snapshot:', cleanupErr)
+    }
+    isSyncInProgress = false
+  }
+}
+
+/**
+ * Check and retrieve metadata for existing backup file on Dropbox
+ */
+export async function getRemoteBackupMetadata(): Promise<DropboxFileMetadata | null> {
+  try {
+    const token = await getValidAccessToken()
+    const controller = new AbortController()
+    const timeoutId = setTimeout(() => controller.abort(), 15000)
+
+    const response = await fetch('https://api.dropboxapi.com/2/files/get_metadata', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        path: DROPBOX_BACKUP_PATH
+      }),
+      signal: controller.signal
+    })
+
+    clearTimeout(timeoutId)
+
+    if (response.status === 409) {
+      // File not found on Dropbox
+      return null
+    }
+
+    if (!response.ok) {
+      console.warn('[Dropbox] get_metadata returned non-ok status:', response.status)
+      return null
+    }
+
+    const data = (await response.json()) as {
+      name: string
+      path_lower: string
+      id: string
+      client_modified: string
+      server_modified: string
+      size: number
+      rev: string
+    }
+
+    return {
+      name: data.name,
+      pathLower: data.path_lower,
+      id: data.id,
+      clientModified: data.client_modified,
+      serverModified: data.server_modified,
+      size: data.size,
+      rev: data.rev
+    }
+  } catch (err) {
+    console.warn('[Dropbox] Could not check remote backup metadata:', err)
+    return null
+  }
+}
+
+/**
+ * Check if a conflict exists between local database and remote cloud backup
+ */
+export async function checkDropboxConflict(): Promise<DropboxConflictCheckResult> {
+  try {
+    const refreshToken = getStoredRefreshToken()
+    if (!refreshToken) {
+      return { hasConflict: false }
+    }
+
+    const remoteMeta = await getRemoteBackupMetadata()
+    if (!remoteMeta) {
+      return { hasConflict: false }
+    }
+
+    const localMeta = getLocalDatabaseMetadata()
+
+    const details: ConflictDetails = {
+      local: {
+        filePath: localMeta.filePath,
+        size: localMeta.size,
+        lastModified: localMeta.lastModified,
+        customersCount: localMeta.customersCount,
+        transactionsCount: localMeta.transactionsCount
+      },
+      cloud: {
+        serverModified: remoteMeta.serverModified,
+        clientModified: remoteMeta.clientModified,
+        size: remoteMeta.size,
+        rev: remoteMeta.rev
+      }
+    }
+
+    return {
+      hasConflict: true,
+      details
+    }
+  } catch (err) {
+    console.error('Error checking Dropbox conflict:', err)
+    return { hasConflict: false, error: (err as Error).message }
+  }
+}
+
+/**
+ * Download database file from Dropbox to a destination local file path
+ */
+export async function downloadDatabaseFromDropbox(destinationPath: string): Promise<void> {
+  const token = await getValidAccessToken()
+  const controller = new AbortController()
+  const timeoutId = setTimeout(() => controller.abort(), 60000)
+
+  try {
+    const response = await fetch('https://content.dropboxapi.com/2/files/download', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Dropbox-API-Arg': JSON.stringify({ path: DROPBOX_BACKUP_PATH })
+      },
+      signal: controller.signal
+    })
+
+    clearTimeout(timeoutId)
+
+    if (!response.ok) {
+      const errText = await response.text()
+      throw new Error(`فشل تنزيل ملف النسخة الاحتياطية من Dropbox (${response.status}): ${errText}`)
+    }
+
+    const arrayBuffer = await response.arrayBuffer()
+    const buffer = Buffer.from(arrayBuffer)
+
+    fs.writeFileSync(destinationPath, buffer)
+    console.log(
+      `[Dropbox] Downloaded backup file successfully to ${destinationPath} (${buffer.length} bytes)`
+    )
+  } catch (err) {
+    clearTimeout(timeoutId)
+    throw err
+  }
+}
+
+/**
+ * Restore the database from Dropbox cloud backup:
+ * 1. Downloads /shekak_backup.db to a temp file
+ * 2. Creates emergency local safety backup (shekak.db.before_restore)
+ * 3. Safely disconnects and replaces shekak.db
+ * 4. Reconnects SQLite database
+ * 5. Notifies renderer windows
+ */
+export async function restoreDatabaseFromDropbox(
+  windowToNotify?: BrowserWindow | null
+): Promise<DropboxRestoreResult> {
+  if (isSyncInProgress) {
+    return { success: false, error: 'عملية مزامنة أو استرجاع قيد التنفيذ حالياً' }
+  }
+
+  isSyncInProgress = true
+  const tempDownloadPath = join(app.getPath('temp'), `shekak_cloud_restore_${Date.now()}.db`)
+
+  try {
+    console.log('[Dropbox] Starting cloud database restore from Dropbox...')
+    await downloadDatabaseFromDropbox(tempDownloadPath)
+
+    if (!fs.existsSync(tempDownloadPath)) {
+      throw new Error('فشل تنزيل ملف النسخة الاحتياطية من السحابة')
+    }
+
+    // Restore database snapshot safely (with emergency safety backup created automatically in restoreDatabaseBackup)
+    await restoreDatabaseBackup(tempDownloadPath)
+
+    const now = new Date().toISOString()
+    const config = loadConfig()
+    config.lastSyncTimestamp = now
+    config.lastSyncStatus = 'success'
+    config.lastSyncError = null
+    saveConfig(config)
+
+    // Notify all active renderer windows
+    const allWindows = BrowserWindow.getAllWindows()
+    for (const win of allWindows) {
+      if (!win.isDestroyed()) {
+        win.webContents.send('database:restored')
+      }
+    }
+    if (windowToNotify && !windowToNotify.isDestroyed()) {
+      windowToNotify.webContents.send('database:restored')
+    }
+
+    // Start auto sync background schedule if enabled
+    startAutoSyncTimer()
+
+    console.log('[Dropbox] Cloud database restore completed successfully at:', now)
+    return { success: true, timestamp: now }
+  } catch (err: unknown) {
+    console.error('[Dropbox Restore Error]:', err)
+    let errorMessage = (err as Error).message || 'حدث خطأ أثناء استعادة النسخة السحابية'
+    if (
+      err instanceof Error &&
+      (err.name === 'AbortError' ||
+        err.message.includes('fetch failed') ||
+        err.message.includes('ENOTFOUND') ||
+        err.message.includes('EAI_AGAIN') ||
+        err.message.includes('network'))
+    ) {
+      errorMessage = 'تعذر الاتصال بـ Dropbox (الجهاز غير متصل بالإنترنت)'
+    }
+
+    return { success: false, error: errorMessage }
+  } finally {
+    try {
+      if (fs.existsSync(tempDownloadPath)) {
+        fs.unlinkSync(tempDownloadPath)
+      }
+    } catch (cleanupErr) {
+      console.warn('Failed to delete temp downloaded restore file:', cleanupErr)
     }
     isSyncInProgress = false
   }

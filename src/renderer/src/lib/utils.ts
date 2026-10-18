@@ -74,3 +74,16 @@ export function formatDateTime(dateString: string | null | undefined): string {
   }
 }
 
+/**
+ * Format file size in bytes to a friendly Arabic string (بايت، كيلوبايت، ميجابايت)
+ */
+export function formatBytes(bytes: number | null | undefined): string {
+  if (bytes === null || bytes === undefined || isNaN(bytes) || bytes <= 0) return '0 بايت'
+  const k = 1024
+  const sizes = ['بايت', 'كيلوبايت', 'ميجابايت', 'جيجابايت']
+  const i = Math.floor(Math.log(bytes) / Math.log(k))
+  const formatted = (bytes / Math.pow(k, i)).toFixed(1)
+  return `${formatted} ${sizes[i] || 'بايت'}`
+}
+
+

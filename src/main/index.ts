@@ -27,6 +27,8 @@ import {
   getDropboxStatus,
   setDropboxSyncSettings,
   syncDatabaseToDropbox,
+  restoreDatabaseFromDropbox,
+  checkDropboxConflict,
   handleAppBeforeQuit,
   type DropboxSyncSettings
 } from './dropboxService'
@@ -217,6 +219,15 @@ app.whenReady().then(() => {
 
       const selectedFile = filePaths[0]
       await restoreDatabaseBackup(selectedFile)
+
+      // Notify all active renderer windows to reload UI state
+      const allWindows = BrowserWindow.getAllWindows()
+      for (const w of allWindows) {
+        if (!w.isDestroyed()) {
+          w.webContents.send('database:restored')
+        }
+      }
+
       return { success: true, filePath: selectedFile }
     } catch (err) {
       console.error('Backup restore failed:', err)
@@ -260,6 +271,14 @@ app.whenReady().then(() => {
 
   ipcMain.handle('dropbox:syncNow', async () => {
     return syncDatabaseToDropbox()
+  })
+
+  ipcMain.handle('dropbox:restoreFromCloud', async () => {
+    return restoreDatabaseFromDropbox(mainWindow)
+  })
+
+  ipcMain.handle('dropbox:checkConflict', async () => {
+    return checkDropboxConflict()
   })
 
   createWindow()

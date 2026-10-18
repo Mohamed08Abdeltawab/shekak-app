@@ -98,6 +98,17 @@ export async function restoreDatabaseBackup(sourcePath: string): Promise<void> {
   const walPath = `${dbPath}-wal`
   const shmPath = `${dbPath}-shm`
 
+  // Emergency safety backup of shekak.db before overwrite
+  if (fs.existsSync(dbPath)) {
+    try {
+      const emergencyBackupPath = `${dbPath}.before_restore`
+      fs.copyFileSync(dbPath, emergencyBackupPath)
+      console.log(`[Database] Created emergency safety backup at: ${emergencyBackupPath}`)
+    } catch (backupErr) {
+      console.warn('Could not create emergency backup before restore:', backupErr)
+    }
+  }
+
   if (fs.existsSync(walPath)) {
     try {
       fs.unlinkSync(walPath)
@@ -114,6 +125,55 @@ export async function restoreDatabaseBackup(sourcePath: string): Promise<void> {
 
   // 5. Reinitialize DB connection
   initDatabase()
+}
+
+export interface LocalDbMetadata {
+  filePath: string
+  size: number
+  lastModified: string
+  customersCount: number
+  transactionsCount: number
+}
+
+export function getLocalDatabaseMetadata(): LocalDbMetadata {
+  const dbPath = getDbFilePath()
+  let size = 0
+  let lastModified = new Date().toISOString()
+
+  if (fs.existsSync(dbPath)) {
+    try {
+      const stats = fs.statSync(dbPath)
+      size = stats.size
+      lastModified = stats.mtime.toISOString()
+    } catch (e) {
+      console.warn('Could not read db stats:', e)
+    }
+  }
+
+  let customersCount = 0
+  let transactionsCount = 0
+  try {
+    const database = getDatabase()
+    const cRow = database.prepare('SELECT COUNT(*) as count FROM customers').get() as
+      | { count: number }
+      | undefined
+    customersCount = cRow ? Number(cRow.count) : 0
+
+    const tRow = database.prepare('SELECT COUNT(*) as count FROM transactions').get() as
+      | { count: number }
+      | undefined
+    transactionsCount = tRow ? Number(tRow.count) : 0
+  } catch (err) {
+    console.warn('Could not count customers/transactions:', err)
+  }
+
+  return {
+    filePath: dbPath,
+    size,
+    lastModified,
+    customersCount,
+    transactionsCount
+  }
 }
 
 export function getDatabase(): Database.Database {
