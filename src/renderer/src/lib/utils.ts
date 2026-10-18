@@ -16,13 +16,25 @@ export function formatCurrency(amount: number): string {
   return `${amount < 0 ? '-' : ''}${formatted} ج.م`
 }
 
+export function getTodayDateString(): string {
+  const now = new Date()
+  const year = now.getFullYear()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
 /**
  * Format ISO or SQL date string into a friendly Arabic date
  */
 export function formatDate(dateString: string): string {
   if (!dateString) return '-'
   try {
-    const date = new Date(dateString)
+    // If string is YYYY-MM-DD, append T00:00:00 to avoid UTC midnight timezone rollback
+    const normalized = /^\d{4}-\d{2}-\d{2}$/.test(dateString)
+      ? `${dateString}T00:00:00`
+      : dateString
+    const date = new Date(normalized)
     if (isNaN(date.getTime())) return dateString
     return new Intl.DateTimeFormat('ar-EG', {
       year: 'numeric',

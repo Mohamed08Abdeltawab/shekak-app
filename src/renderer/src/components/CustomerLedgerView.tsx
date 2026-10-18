@@ -1,0 +1,659 @@
+import React, { useState, useEffect, useCallback, useMemo } from 'react'
+import { Card, CardContent } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow
+} from '@/components/ui/table'
+import {
+  ArrowRight,
+  PlusCircle,
+  Banknote,
+  Trash2,
+  Calendar,
+  Phone,
+  User,
+  Search,
+  ReceiptText,
+  AlertCircle,
+  CheckCircle2,
+  ArrowUpRight,
+  ArrowDownLeft,
+  Loader2,
+  Copy,
+  Check,
+  RefreshCw
+} from 'lucide-react'
+import type { CustomerWithBalance, Transaction } from '../../../preload/index.d'
+import { formatCurrency, formatDate, formatPhone } from '../lib/utils'
+import { AddDebtDialog } from './AddDebtDialog'
+import { AddPaymentDialog } from './AddPaymentDialog'
+import { DeleteTransactionDialog } from './DeleteTransactionDialog'
+
+interface CustomerLedgerViewProps {
+  customer: CustomerWithBalance
+  onBack: () => void
+  onTransactionChanged: () => Promise<void> | void
+}
+
+export function CustomerLedgerView({
+  customer,
+  onBack,
+  onTransactionChanged
+}: CustomerLedgerViewProps): React.JSX.Element {
+  const [transactions, setTransactions] = useState<Transaction[]>([])
+  const [isLoading, setIsLoading] = useState<boolean>(true)
+  const [searchQuery, setSearchQuery] = useState<string>('')
+  const [typeFilter, setTypeFilter] = useState<'all' | 'debt' | 'payment'>('all')
+
+  // Modals state
+  const [isAddDebtOpen, setIsAddDebtOpen] = useState<boolean>(false)
+  const [isAddPaymentOpen, setIsAddPaymentOpen] = useState<boolean>(false)
+  const [txToDelete, setTxToDelete] = useState<Transaction | null>(null)
+  const [copiedPhone, setCopiedPhone] = useState<boolean>(false)
+
+  // Fetch transactions for this customer
+  const loadTransactions = useCallback(async () => {
+    setIsLoading(true)
+    try {
+      if (window.api?.transactions?.getByCustomer) {
+        const data = await window.api.transactions.getByCustomer(customer.id)
+        setTransactions(data)
+      } else if (window.api?.getCustomerTransactions) {
+        const data = await window.api.getCustomerTransactions(customer.id)
+        setTransactions(data)
+      }
+    } catch (err) {
+      console.error('Error loading customer transactions:', err)
+    } finally {
+      setIsLoading(false)
+    }
+  }, [customer.id])
+
+  useEffect(() => {
+    let isMounted = true
+    const fetchInitialTransactions = async (): Promise<void> => {
+      try {
+        if (window.api?.transactions?.getByCustomer) {
+          const data = await window.api.transactions.getByCustomer(customer.id)
+          if (isMounted) setTransactions(data)
+        } else if (window.api?.getCustomerTransactions) {
+          const data = await window.api.getCustomerTransactions(customer.id)
+          if (isMounted) setTransactions(data)
+        }
+      } catch (err) {
+        console.error('Error loading initial transactions:', err)
+      } finally {
+        if (isMounted) setIsLoading(false)
+      }
+    }
+
+    void fetchInitialTransactions()
+
+    return () => {
+      isMounted = false
+    }
+  }, [customer.id])
+
+  // Recalculate live balance instantaneously from transactions
+  const { liveBalance, totalDebts, totalPayments } = useMemo(() => {
+    let debts = 0
+    let payments = 0
+    for (const tx of transactions) {
+      if (tx.type === 'debt') {
+        debts += tx.amount
+      } else {
+        payments += tx.amount
+      }
+    }
+    return {
+      liveBalance: debts - payments,
+      totalDebts: debts,
+      totalPayments: payments
+    }
+  }, [transactions])
+
+  // Handle successful transaction addition
+  const handleTransactionSuccess = async (): Promise<void> => {
+    await loadTransactions()
+    await onTransactionChanged()
+  }
+
+  // Handle transaction deletion
+  const handleDeleteConfirm = async (txId: number): Promise<void> => {
+    try {
+      if (window.api?.transactions?.delete) {
+        await window.api.transactions.delete(txId)
+      } else if (window.api?.deleteTransaction) {
+        await window.api.deleteTransaction(txId)
+      }
+      await loadTransactions()
+      await onTransactionChanged()
+    } catch (err) {
+      console.error('Failed to delete transaction:', err)
+      throw err
+    }
+  }
+
+  // Copy phone number to clipboard
+  const handleCopyPhone = (): void => {
+    if (!customer.phone) return
+    navigator.clipboard.writeText(customer.phone)
+    setCopiedPhone(true)
+    setTimeout(() => setCopiedPhone(false), 2000)
+  }
+
+  // Filter transactions by search and type
+  const filteredTransactions = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return transactions.filter((tx) => {
+      // Type filter
+      if (typeFilter !== 'all' && tx.type !== typeFilter) {
+        return false
+      }
+      // Search query filter
+      if (!q) return true
+      const matchesItem = tx.item_name?.toLowerCase().includes(q)
+      const matchesNotes = tx.notes?.toLowerCase().includes(q)
+      const matchesDate = tx.date.includes(q)
+      const matchesAmount = tx.amount.toString().includes(q)
+      return matchesItem || matchesNotes || matchesDate || matchesAmount
+    })
+  }, [transactions, searchQuery, typeFilter])
+
+  const hasDebt = liveBalance > 0
+  const isSettled = liveBalance === 0
+
+  return (
+    <div className="space-y-6 animate-in fade-in duration-200">
+      {/* 1. Top Navigation Bar: Back Button & Context */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-border/60">
+        <div className="flex items-center gap-3">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onBack}
+            className="gap-2 font-bold text-foreground hover:bg-accent border-border/80 shadow-2xs"
+          >
+            <ArrowRight className="h-4 w-4 ml-0.5 text-primary" />
+            <span>عودة للقائمة الرئيسية</span>
+          </Button>
+
+          <div className="hidden sm:flex items-center gap-2 text-xs text-muted-foreground">
+            <span>دفتر الشكك</span>
+            <span>/</span>
+            <span className="text-foreground font-semibold">كشف حساب: {customer.name}</span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={loadTransactions}
+            disabled={isLoading}
+            className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+            title="تحديث كشف الحساب"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ml-1.5 ${isLoading ? 'animate-spin' : ''}`} />
+            <span>تحديث السجل</span>
+          </Button>
+        </div>
+      </div>
+
+      {/* 2. Customer Profile & Live Balance Header (3.1) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* Customer Profile Card (lg:col-span-7) */}
+        <Card className="lg:col-span-7 border-border bg-card shadow-xs overflow-hidden">
+          <CardContent className="p-5 sm:p-6 flex flex-col justify-between h-full space-y-4">
+            <div className="flex items-start gap-4">
+              {/* Customer Avatar */}
+              <div
+                className={`h-14 w-14 rounded-2xl flex items-center justify-center text-lg font-extrabold shrink-0 shadow-2xs ${
+                  hasDebt
+                    ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                    : 'bg-primary/10 text-primary'
+                }`}
+              >
+                {customer.name.trim().charAt(0) || <User className="h-7 w-7" />}
+              </div>
+
+              {/* Name & Details */}
+              <div className="space-y-1.5 min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h1 className="text-2xl font-black text-foreground tracking-tight">
+                    {customer.name}
+                  </h1>
+                  <Badge variant="outline" className="text-[11px] font-mono text-muted-foreground">
+                    #{customer.id}
+                  </Badge>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-y-1.5 gap-x-4 text-xs text-muted-foreground pt-0.5">
+                  {/* Phone */}
+                  {customer.phone ? (
+                    <div className="flex items-center gap-1.5 bg-muted/60 px-2.5 py-1 rounded-md">
+                      <Phone className="h-3.5 w-3.5 text-primary" />
+                      <span dir="ltr" className="font-mono text-foreground font-semibold">
+                        {formatPhone(customer.phone)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleCopyPhone}
+                        className="text-muted-foreground hover:text-foreground transition-colors mr-1"
+                        title="نسخ رقم الهاتف"
+                      >
+                        {copiedPhone ? (
+                          <Check className="h-3 w-3 text-emerald-600" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="text-muted-foreground/60 italic">لا يوجد رقم هاتف مسجل</span>
+                  )}
+
+                  {/* Registration Date */}
+                  <div className="flex items-center gap-1.5 text-muted-foreground">
+                    <Calendar className="h-3.5 w-3.5 opacity-70" />
+                    <span>تاريخ التسجيل: {formatDate(customer.created_at)}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Notes if available */}
+            {customer.notes && (
+              <div className="text-xs bg-muted/40 p-3 rounded-lg border border-border/70 text-muted-foreground">
+                <span className="font-semibold text-foreground block mb-0.5">ملاحظات:</span>
+                <p className="leading-relaxed">{customer.notes}</p>
+              </div>
+            )}
+
+            {/* Sub-metrics breakdown */}
+            <div className="grid grid-cols-3 gap-2 pt-2 border-t border-border/60 text-center">
+              <div className="p-2 rounded-lg bg-muted/30">
+                <span className="text-[11px] text-muted-foreground block mb-0.5">
+                  إجمالي المسحوبات
+                </span>
+                <span className="font-mono font-bold text-xs sm:text-sm text-rose-600 dark:text-rose-400">
+                  +{formatCurrency(totalDebts)}
+                </span>
+              </div>
+              <div className="p-2 rounded-lg bg-muted/30">
+                <span className="text-[11px] text-muted-foreground block mb-0.5">
+                  إجمالي المسدد
+                </span>
+                <span className="font-mono font-bold text-xs sm:text-sm text-emerald-600 dark:text-emerald-400">
+                  -{formatCurrency(totalPayments)}
+                </span>
+              </div>
+              <div className="p-2 rounded-lg bg-muted/30">
+                <span className="text-[11px] text-muted-foreground block mb-0.5">عدد العمليات</span>
+                <span className="font-mono font-bold text-xs sm:text-sm text-foreground">
+                  {transactions.length} حركة
+                </span>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Prominent Live Balance Card (lg:col-span-5) */}
+        <Card
+          className={`lg:col-span-5 relative overflow-hidden border shadow-sm flex flex-col justify-between ${
+            hasDebt
+              ? 'border-rose-300 dark:border-rose-900 bg-linear-to-br from-rose-50/90 via-card to-card dark:from-rose-950/30'
+              : isSettled
+                ? 'border-emerald-300 dark:border-emerald-900 bg-linear-to-br from-emerald-50/90 via-card to-card dark:from-emerald-950/30'
+                : 'border-blue-300 dark:border-blue-900 bg-linear-to-br from-blue-50/90 via-card to-card dark:from-blue-950/30'
+          }`}
+        >
+          <div
+            className={`absolute top-0 right-0 w-2 h-full ${
+              hasDebt ? 'bg-rose-500' : isSettled ? 'bg-emerald-500' : 'bg-blue-500'
+            }`}
+          />
+          <CardContent className="p-5 sm:p-6 space-y-4">
+            <div className="flex items-start justify-between">
+              <div>
+                <span className="text-xs font-bold text-muted-foreground tracking-wide uppercase block">
+                  الرصيد الحالي المستحق
+                </span>
+                <div
+                  className={`text-3xl sm:text-4xl font-black font-mono tracking-tight mt-1 ${
+                    hasDebt
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : isSettled
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-blue-600 dark:text-blue-400'
+                  }`}
+                >
+                  {formatCurrency(liveBalance)}
+                </div>
+              </div>
+
+              {/* Status Badge */}
+              <div>
+                {hasDebt ? (
+                  <Badge
+                    variant="destructive"
+                    className="py-1 px-3 text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white gap-1.5 shadow-2xs"
+                  >
+                    <AlertCircle className="h-3.5 w-3.5" />
+                    <span>عليه حساب / مديونية</span>
+                  </Badge>
+                ) : isSettled ? (
+                  <Badge className="py-1 px-3 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 shadow-2xs">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span>خالص / لا يوجد دين</span>
+                  </Badge>
+                ) : (
+                  <Badge className="py-1 px-3 text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white gap-1.5 shadow-2xs">
+                    <span>له رصيد دائن</span>
+                  </Badge>
+                )}
+              </div>
+            </div>
+
+            <p className="text-xs text-muted-foreground pt-1 border-t border-border/50">
+              {hasDebt ? (
+                <span>
+                  مطلوب تحصيل مبلغ{' '}
+                  <strong className="text-rose-600 dark:text-rose-400 font-mono">
+                    {formatCurrency(liveBalance)}
+                  </strong>{' '}
+                  من العميل لتصفية الحساب بالكامل.
+                </span>
+              ) : isSettled ? (
+                <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                  حساب العميل مسدد بالكامل ولا توجد أي مديونيات متأخرة.
+                </span>
+              ) : (
+                <span>
+                  العميل قام بسداد مبالغ إضافية وله رصيد فائض قدره{' '}
+                  <strong className="text-blue-600 dark:text-blue-400 font-mono">
+                    {formatCurrency(Math.abs(liveBalance))}
+                  </strong>
+                  .
+                </span>
+              )}
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* 3. Quick Transaction Actions (Modals / Forms) (3.1 & 3.2) */}
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-4 bg-card rounded-xl border border-border shadow-2xs">
+        <div className="flex items-center gap-2">
+          <div className="p-2 rounded-lg bg-primary/10 text-primary">
+            <ReceiptText className="h-5 w-5" />
+          </div>
+          <div>
+            <h2 className="text-base font-bold text-foreground">تسجيل المعاملات السريعة</h2>
+            <p className="text-xs text-muted-foreground">
+              تسجيل مسحوبات جديدة على الحساب أو إثبات دفعة سداد فوراً
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row items-center gap-2.5">
+          {/* Action 1: تسجيل سحب / دين جديد (Red / Destructive variant) */}
+          <Button
+            type="button"
+            variant="destructive"
+            onClick={() => setIsAddDebtOpen(true)}
+            className="w-full sm:w-auto h-10 px-4 text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shadow-xs gap-2"
+          >
+            <PlusCircle className="h-4 w-4" />
+            <span>تسجيل سحب / دين جديد</span>
+          </Button>
+
+          {/* Action 2: تسجيل دفعة سداد (Green / Success variant) */}
+          <Button
+            type="button"
+            onClick={() => setIsAddPaymentOpen(true)}
+            className="w-full sm:w-auto h-10 px-4 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs gap-2"
+          >
+            <Banknote className="h-4 w-4" />
+            <span>تسجيل دفعة سداد</span>
+          </Button>
+        </div>
+      </div>
+
+      {/* 4. Transaction History Log & Actions (3.2) */}
+      <section className="space-y-3.5" aria-label="سجل المعاملات والحركات">
+        {/* Search & Filter Bar */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-bold text-foreground">سجل حركات الحساب</h3>
+            <Badge variant="secondary" className="font-mono text-xs">
+              {filteredTransactions.length} من {transactions.length}
+            </Badge>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            {/* Search Input */}
+            <div className="relative min-w-56">
+              <Search className="absolute right-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
+              <Input
+                type="text"
+                placeholder="بحث في البيان أو المبلغ..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="h-8 text-xs pr-8 bg-card"
+              />
+            </div>
+
+            {/* Filter Buttons */}
+            <div className="flex items-center bg-muted/60 rounded-lg p-0.5 border border-border">
+              <button
+                type="button"
+                onClick={() => setTypeFilter('all')}
+                className={`text-xs px-2.5 py-1 rounded-md transition-all font-medium ${
+                  typeFilter === 'all'
+                    ? 'bg-background text-foreground shadow-2xs font-bold'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                الكل
+              </button>
+              <button
+                type="button"
+                onClick={() => setTypeFilter('debt')}
+                className={`text-xs px-2.5 py-1 rounded-md transition-all font-medium ${
+                  typeFilter === 'debt'
+                    ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 shadow-2xs font-bold'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                سحب (دين)
+              </button>
+              <button
+                type="button"
+                onClick={() => setTypeFilter('payment')}
+                className={`text-xs px-2.5 py-1 rounded-md transition-all font-medium ${
+                  typeFilter === 'payment'
+                    ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 shadow-2xs font-bold'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                سداد (دفعة)
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Transactions Table */}
+        <div className="w-full overflow-hidden rounded-xl border border-border bg-card shadow-2xs">
+          {isLoading ? (
+            <div className="py-20 flex flex-col items-center justify-center text-muted-foreground gap-3">
+              <Loader2 className="h-8 w-8 animate-spin text-primary" />
+              <p className="text-xs font-medium">جاري تحميل كشف الحساب...</p>
+            </div>
+          ) : filteredTransactions.length === 0 ? (
+            <div className="py-16 px-4 text-center flex flex-col items-center justify-center">
+              <div className="h-14 w-14 rounded-2xl bg-muted/60 text-muted-foreground flex items-center justify-center mb-3">
+                <ReceiptText className="h-7 w-7 stroke-[1.8]" />
+              </div>
+              <h4 className="text-sm font-bold text-foreground">
+                {searchQuery || typeFilter !== 'all'
+                  ? 'لا توجد حركات مطابقة للبحث'
+                  : 'لا توجد حركات مسجلة لهذا العميل بعد'}
+              </h4>
+              <p className="text-xs text-muted-foreground max-w-sm mt-1">
+                {searchQuery || typeFilter !== 'all'
+                  ? 'جرب تغيير كلمة البحث أو فلتر الحركة لعرض النتائج.'
+                  : 'ابدأ بتسجيل أول سحب بضاعة أو دفعة سداد باستخدام الأزرار أعلاه.'}
+              </p>
+              {transactions.length === 0 && (
+                <div className="flex items-center gap-2 mt-4">
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    onClick={() => setIsAddDebtOpen(true)}
+                    className="text-xs font-semibold bg-rose-600 hover:bg-rose-700 gap-1.5"
+                  >
+                    <PlusCircle className="h-3.5 w-3.5" />
+                    <span>تسجيل سحب جديد</span>
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => setIsAddPaymentOpen(true)}
+                    className="text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
+                  >
+                    <Banknote className="h-3.5 w-3.5" />
+                    <span>تسجيل دفعة سداد</span>
+                  </Button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <Table>
+              <TableHeader className="bg-muted/40">
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="w-[18%] font-bold text-foreground">التاريخ</TableHead>
+                  <TableHead className="w-[16%] font-bold text-foreground">نوع الحركة</TableHead>
+                  <TableHead className="w-[30%] font-bold text-foreground">
+                    البيان / الصنف
+                  </TableHead>
+                  <TableHead className="w-[18%] font-bold text-foreground">المبلغ</TableHead>
+                  <TableHead className="w-[12%] font-bold text-foreground">ملاحظات</TableHead>
+                  <TableHead className="w-[6%] text-center font-bold text-foreground">
+                    إجراء
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filteredTransactions.map((tx) => {
+                  const isDebt = tx.type === 'debt'
+
+                  return (
+                    <TableRow key={tx.id} className="group transition-colors hover:bg-muted/30">
+                      {/* 1. التاريخ */}
+                      <TableCell className="font-mono text-xs text-muted-foreground">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Calendar className="h-3.5 w-3.5 opacity-60 text-primary" />
+                          <span>{formatDate(tx.date)}</span>
+                        </span>
+                      </TableCell>
+
+                      {/* 2. نوع الحركة */}
+                      <TableCell>
+                        {isDebt ? (
+                          <Badge
+                            variant="destructive"
+                            className="py-0.5 px-2 text-[11px] font-semibold bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200 dark:border-rose-900 gap-1"
+                          >
+                            <ArrowUpRight className="h-3 w-3" />
+                            <span>سحب بضاعة</span>
+                          </Badge>
+                        ) : (
+                          <Badge
+                            variant="secondary"
+                            className="py-0.5 px-2 text-[11px] font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900 gap-1"
+                          >
+                            <ArrowDownLeft className="h-3 w-3" />
+                            <span>سداد دفعة</span>
+                          </Badge>
+                        )}
+                      </TableCell>
+
+                      {/* 3. البيان / الصنف */}
+                      <TableCell className="text-foreground">
+                        <span className="font-bold text-xs">
+                          {tx.item_name || (isDebt ? 'سحب بضاعة' : 'سداد نقدي')}
+                        </span>
+                      </TableCell>
+
+                      {/* 4. المبلغ */}
+                      <TableCell
+                        className={`font-mono font-black text-sm ${
+                          isDebt
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : 'text-emerald-600 dark:text-emerald-400'
+                        }`}
+                      >
+                        <span className="ml-1">{isDebt ? '+' : '-'}</span>
+                        <span>{formatCurrency(tx.amount)}</span>
+                      </TableCell>
+
+                      {/* 5. ملاحظات */}
+                      <TableCell className="text-xs text-muted-foreground max-w-xs truncate">
+                        {tx.notes ? <span>{tx.notes}</span> : <span className="opacity-40">-</span>}
+                      </TableCell>
+
+                      {/* 6. إجراءات (حذف المعاملة) */}
+                      <TableCell className="text-center">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setTxToDelete(tx)}
+                          className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                          title="حذف هذه المعاملة"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                          <span className="sr-only">حذف</span>
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </Table>
+          )}
+        </div>
+      </section>
+
+      {/* Modal 1: Add Debt Dialog */}
+      <AddDebtDialog
+        customer={customer}
+        isOpen={isAddDebtOpen}
+        onOpenChange={setIsAddDebtOpen}
+        onSuccess={handleTransactionSuccess}
+      />
+
+      {/* Modal 2: Add Payment Dialog */}
+      <AddPaymentDialog
+        customer={customer}
+        isOpen={isAddPaymentOpen}
+        onOpenChange={setIsAddPaymentOpen}
+        onSuccess={handleTransactionSuccess}
+      />
+
+      {/* Modal 3: Delete Transaction Confirmation Dialog */}
+      <DeleteTransactionDialog
+        transaction={txToDelete}
+        isOpen={!!txToDelete}
+        onClose={() => setTxToDelete(null)}
+        onConfirmDelete={handleDeleteConfirm}
+      />
+    </div>
+  )
+}
