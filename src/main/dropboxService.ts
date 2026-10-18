@@ -3,10 +3,11 @@ import { join } from 'path'
 import fs from 'fs'
 import http from 'http'
 import crypto from 'crypto'
-import type { AddressInfo } from 'net'
 import { createDatabaseBackup } from './db'
 
 export const DROPBOX_APP_KEY = 'wqnvnf9va3fu53m'
+export const DROPBOX_REDIRECT_URI = 'http://localhost:8912/callback'
+const OAUTH_PORT = 8912
 const DROPBOX_BACKUP_PATH = '/shekak_backup.db'
 
 export interface DropboxSyncSettings {
@@ -255,7 +256,6 @@ export async function connectDropbox(
   return new Promise((resolve) => {
     let authWindow: BrowserWindow | null = null
     let server: http.Server | null = null
-    let assignedPort = 0
     let isCompleted = false
 
     const cleanup = (): void => {
@@ -280,11 +280,12 @@ export async function connectDropbox(
       resolve(result)
     }
 
-    // 1. Create a local temporary loopback server
+    // 1. Create a local temporary loopback server on fixed port 8912
     server = http.createServer(async (req, res) => {
       try {
-        const reqUrl = new URL(req.url || '', `http://${req.headers.host || '127.0.0.1'}`)
-        if (reqUrl.pathname === '/oauth/callback') {
+        const reqUrl = new URL(req.url || '', `http://${req.headers.host || 'localhost:8912'}`)
+        const pathname = reqUrl.pathname.replace(/\/$/, '')
+        if (pathname === '/callback') {
           const code = reqUrl.searchParams.get('code')
           const error = reqUrl.searchParams.get('error')
           const errorDescription = reqUrl.searchParams.get('error_description')
@@ -355,7 +356,7 @@ export async function connectDropbox(
 
           // Exchange authorization code for refresh token and access token
           try {
-            const redirectUri = `http://127.0.0.1:${assignedPort}/oauth/callback`
+            const redirectUri = DROPBOX_REDIRECT_URI
             const tokenParams = new URLSearchParams({
               code,
               grant_type: 'authorization_code',
@@ -446,12 +447,9 @@ export async function connectDropbox(
       }
     })
 
-    // Listen on dynamic available port
-    server.listen(0, '127.0.0.1', () => {
-      assignedPort = (server?.address() as AddressInfo).port
-      const redirectUri = `http://127.0.0.1:${assignedPort}/oauth/callback`
-
-      const authUrl = `https://www.dropbox.com/oauth2/authorize?client_id=${DROPBOX_APP_KEY}&response_type=code&code_challenge=${codeChallenge}&code_challenge_method=S256&token_access_type=offline&redirect_uri=${encodeURIComponent(redirectUri)}`
+    // Listen on fixed port 8912 matching Dropbox registered Redirect URI
+    server.listen(OAUTH_PORT, () => {
+      const authUrl = `https://www.dropbox.com/oauth2/authorize?client_id=${DROPBOX_APP_KEY}&response_type=code&code_challenge=${codeChallenge}&code_challenge_method=S256&token_access_type=offline&redirect_uri=${encodeURIComponent(DROPBOX_REDIRECT_URI)}`
 
       // 2. Open dedicated Electron BrowserWindow for authentication
       authWindow = new BrowserWindow({
@@ -492,11 +490,15 @@ export async function connectDropbox(
       })
     })
 
-    server.on('error', (serverErr) => {
+    server.on('error', (serverErr: any) => {
       console.error('OAuth loopback server error:', serverErr)
+      const message =
+        serverErr.code === 'EADDRINUSE'
+          ? 'المنفذ 8912 مستخدم حالياً بواسطة برنامج آخر. يرجى إغلاق البرنامج الذي يشغل هذا المنفذ والمحاولة مرة أخرى.'
+          : `فشل تشغيل خادم الاستقبال المحلي: ${serverErr.message}`
       finishWithResult({
         success: false,
-        error: `فشل تشغيل خادم الاستقبال المحلي: ${serverErr.message}`
+        error: message
       })
     })
 
