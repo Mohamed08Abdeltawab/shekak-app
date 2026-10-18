@@ -3,7 +3,13 @@ import { join } from 'path'
 import fs from 'fs'
 import http from 'http'
 import crypto from 'crypto'
-import { createDatabaseBackup, restoreDatabaseBackup, getLocalDatabaseMetadata } from './db'
+import {
+  createDatabaseBackup,
+  restoreDatabaseBackup,
+  getLocalDatabaseMetadata,
+  mergeCloudDatabase,
+  MergeStats
+} from './db'
 
 export const DROPBOX_APP_KEY = 'wqnvnf9va3fu53m'
 export const DROPBOX_REDIRECT_URI = 'http://localhost:8912/callback'
@@ -64,6 +70,13 @@ export interface DropboxAuthResult {
 
 export interface DropboxRestoreResult {
   success: boolean
+  timestamp?: string
+  error?: string
+}
+
+export interface DropboxMergeResult {
+  success: boolean
+  stats?: MergeStats
   timestamp?: string
   error?: string
 }
@@ -1022,6 +1035,101 @@ export async function restoreDatabaseFromDropbox(
     } catch (cleanupErr) {
       console.warn('Failed to delete temp downloaded restore file:', cleanupErr)
     }
+    isSyncInProgress = false
+  }
+}
+
+/**
+ * Smart Database Merge with Dropbox cloud backup:
+ * 1. Downloads cloud /shekak_backup.db to a temp file.
+ * 2. Runs safe local smart merge (preserving local data, reconciling customers and transactions).
+ * 3. Removes temporary downloaded cloud file.
+ * 4. Uploads the newly merged local database to Dropbox so cloud is in sync.
+ * 5. Notifies renderer windows to reload state immediately.
+ */
+export async function mergeDatabaseFromDropbox(
+  windowToNotify?: BrowserWindow | null
+): Promise<DropboxMergeResult> {
+  if (isSyncInProgress) {
+    return { success: false, error: 'عملية مزامنة أو استرجاع قيد التنفيذ حالياً' }
+  }
+
+  isSyncInProgress = true
+  const tempDownloadPath = join(app.getPath('temp'), `shekak_cloud_merge_${Date.now()}.db`)
+
+  try {
+    console.log('[Dropbox] Downloading cloud backup for smart merge...')
+    await downloadDatabaseFromDropbox(tempDownloadPath)
+
+    if (!fs.existsSync(tempDownloadPath)) {
+      throw new Error('فشل تنزيل ملف النسخة السحابية للدمج')
+    }
+
+    // 1. Perform smart SQLite merge locally
+    console.log('[Dropbox] Running smart SQLite database merge...')
+    const stats = mergeCloudDatabase(tempDownloadPath)
+
+    // 2. Clean up temporary downloaded cloud DB cleanly
+    try {
+      if (fs.existsSync(tempDownloadPath)) {
+        fs.unlinkSync(tempDownloadPath)
+      }
+    } catch (e) {
+      console.warn('Failed to delete temp downloaded merge file:', e)
+    }
+
+    // 3. Immediately upload the newly merged database to Dropbox
+    console.log('[Dropbox] Uploading merged database to Dropbox...')
+    isSyncInProgress = false // unblock for syncDatabaseToDropbox
+    const syncRes = await syncDatabaseToDropbox()
+    if (!syncRes.success) {
+      console.warn(
+        '[Dropbox] Local merge succeeded, but auto-uploading to Dropbox failed:',
+        syncRes.error
+      )
+    }
+
+    // 4. Notify renderer windows to reload state
+    const allWindows = BrowserWindow.getAllWindows()
+    for (const win of allWindows) {
+      if (!win.isDestroyed()) {
+        win.webContents.send('database:restored')
+      }
+    }
+    if (windowToNotify && !windowToNotify.isDestroyed()) {
+      windowToNotify.webContents.send('database:restored')
+    }
+
+    // Start auto sync background schedule if enabled
+    startAutoSyncTimer()
+
+    const now = new Date().toISOString()
+    return {
+      success: true,
+      stats,
+      timestamp: now
+    }
+  } catch (err: unknown) {
+    console.error('[Dropbox Merge Error]:', err)
+    let errorMessage = (err as Error).message || 'حدث خطأ أثناء دمج البيانات'
+    if (
+      err instanceof Error &&
+      (err.name === 'AbortError' ||
+        err.message.includes('fetch failed') ||
+        err.message.includes('ENOTFOUND') ||
+        err.message.includes('EAI_AGAIN') ||
+        err.message.includes('network'))
+    ) {
+      errorMessage = 'تعذر الاتصال بـ Dropbox (الجهاز غير متصل بالإنترنت)'
+    }
+
+    return { success: false, error: errorMessage }
+  } finally {
+    try {
+      if (fs.existsSync(tempDownloadPath)) {
+        fs.unlinkSync(tempDownloadPath)
+      }
+    } catch {}
     isSyncInProgress = false
   }
 }

@@ -22,7 +22,8 @@ import {
   Clock,
   User,
   RefreshCw,
-  AlertCircle
+  AlertCircle,
+  Sparkles
 } from 'lucide-react'
 import { toast } from '@/lib/toast'
 import { formatDateTime } from '@/lib/utils'
@@ -59,6 +60,8 @@ export function SettingsBackupDialog({
   // Cloud Restore and Conflict Resolution state
   const [isRestoringCloud, setIsRestoringCloud] = useState(false)
   const [isConfirmingCloudRestore, setIsConfirmingCloudRestore] = useState(false)
+  const [isMergingCloud, setIsMergingCloud] = useState(false)
+  const [isConfirmingCloudMerge, setIsConfirmingCloudMerge] = useState(false)
   const [isConflictOpen, setIsConflictOpen] = useState(false)
   const [pendingConflict, setPendingConflict] = useState<ConflictDetails | null>(null)
 
@@ -178,6 +181,36 @@ export function SettingsBackupDialog({
       toast.error((err as Error).message || 'حدث خطأ أثناء استعادة النسخة السحابية', 'خطأ')
     } finally {
       setIsRestoringCloud(false)
+    }
+  }
+
+  const handleMergeFromCloud = async (): Promise<void> => {
+    setIsMergingCloud(true)
+    try {
+      const res = await window.api.dropbox.mergeFromCloud()
+      if (res.success) {
+        setIsConfirmingCloudMerge(false)
+        const stats = res.stats
+        const customersInfo = stats?.customersAdded
+          ? `إضافة ${stats.customersAdded} عميل جديد`
+          : 'لا يوجد عملاء جدد'
+        const txInfo = stats?.transactionsAdded
+          ? `إضافة ${stats.transactionsAdded} حركة جديدة`
+          : 'لا توجد حركات جديدة'
+        toast.success(
+          `تم دمج البيانات السحابية والمحلية بنجاح (${customersInfo}، ${txInfo}) وحفظ النتيجة بالسحابة`,
+          'تم دمج البيانات بنجاح'
+        )
+        await fetchDropboxStatus()
+        await onDataRestored()
+      } else {
+        toast.error(res.error || 'تعذر دمج البيانات مع السحابة', 'فشل الدمج')
+      }
+    } catch (err) {
+      console.error('Cloud merge error:', err)
+      toast.error((err as Error).message || 'حدث خطأ أثناء دمج البيانات مع السحابة', 'خطأ')
+    } finally {
+      setIsMergingCloud(false)
     }
   }
 
@@ -530,6 +563,54 @@ export function SettingsBackupDialog({
                   </div>
                 )}
 
+                {/* On-Demand Cloud Merge Warning & Confirmation */}
+                {isConfirmingCloudMerge && (
+                  <div className="p-3 bg-emerald-50 dark:bg-emerald-950/60 rounded-xl border border-emerald-300 dark:border-emerald-800 space-y-2.5 animate-in fade-in">
+                    <div className="flex items-start gap-2 text-xs">
+                      <Sparkles className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-bold text-emerald-900 dark:text-emerald-100 block">
+                          تأكيد دمج البيانات الذكي مع Dropbox (مستحسن):
+                        </span>
+                        <p className="text-emerald-800 dark:text-emerald-300 text-[11px] mt-0.5 leading-relaxed">
+                          الاحتفاظ ببيانات هذا الجهاز بالكامل، مع إضافة أي عملاء أو معاملات جديدة مسجلة على السحابة، ثم رفع النتيجة المكتملة إلى Dropbox. (لن يتم مسح أي سجلات موجودة).
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-end gap-2 pt-1">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setIsConfirmingCloudMerge(false)}
+                        disabled={isMergingCloud}
+                        className="text-xs h-8"
+                      >
+                        إلغاء
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={handleMergeFromCloud}
+                        disabled={isMergingCloud}
+                        className="text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 h-8"
+                      >
+                        {isMergingCloud ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            <span>جاري الدمج والتحديث...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles className="h-3.5 w-3.5" />
+                            <span>نعم، دمج البيانات الآن</span>
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
                 {/* On-Demand Cloud Restore Warning & Confirmation */}
                 {isConfirmingCloudRestore && (
                   <div className="p-3 bg-amber-50 dark:bg-amber-950/60 rounded-xl border border-amber-300 dark:border-amber-800 space-y-2.5 animate-in fade-in">
@@ -604,19 +685,37 @@ export function SettingsBackupDialog({
                     <Button
                       type="button"
                       variant="outline"
-                      onClick={() => setIsConfirmingCloudRestore(true)}
-                      disabled={isSyncingDropbox || isRestoringCloud}
+                      onClick={() => {
+                        setIsConfirmingCloudRestore(false)
+                        setIsConfirmingCloudMerge(true)
+                      }}
+                      disabled={isSyncingDropbox || isRestoringCloud || isMergingCloud}
+                      className="gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 h-9 px-3"
+                      title="دمج بيانات هذا الجهاز مع أحدث نسخة سحابية دون حذف أي سجلات"
+                    >
+                      <Sparkles className="h-3.5 w-3.5 ml-1 text-emerald-600 dark:text-emerald-400" />
+                      <span>دمج ذكي</span>
+                    </Button>
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setIsConfirmingCloudMerge(false)
+                        setIsConfirmingCloudRestore(true)
+                      }}
+                      disabled={isSyncingDropbox || isRestoringCloud || isMergingCloud}
                       className="gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-800 hover:bg-amber-50 dark:hover:bg-amber-950/40 h-9 px-3"
                       title="استرجاع وتنزيل أحدث نسخة من Dropbox"
                     >
                       <Download className="h-3.5 w-3.5 ml-1" />
-                      <span>استرجاع من السحابة</span>
+                      <span>استرجاع</span>
                     </Button>
 
                     <Button
                       type="button"
                       onClick={handleSyncNow}
-                      disabled={isSyncingDropbox || isRestoringCloud}
+                      disabled={isSyncingDropbox || isRestoringCloud || isMergingCloud}
                       className="gap-2 text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-xs shrink-0 h-9 px-3"
                     >
                       {isSyncingDropbox ? (

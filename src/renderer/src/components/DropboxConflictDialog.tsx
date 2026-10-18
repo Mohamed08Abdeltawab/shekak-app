@@ -19,7 +19,9 @@ import {
   Users,
   Receipt,
   FileBox,
-  ShieldCheck
+  ShieldCheck,
+  Sparkles,
+  GitMerge
 } from 'lucide-react'
 import { formatDateTime, formatBytes } from '@/lib/utils'
 import { toast } from '@/lib/toast'
@@ -38,6 +40,7 @@ export function DropboxConflictDialog({
   onClose,
   onResolved
 }: DropboxConflictDialogProps): React.JSX.Element {
+  const [isMerging, setIsMerging] = useState(false)
   const [isRestoring, setIsRestoring] = useState(false)
   const [isUploading, setIsUploading] = useState(false)
 
@@ -47,7 +50,38 @@ export function DropboxConflictDialog({
 
   const { local, cloud } = conflictDetails
 
-  // 1. User selects "استرجاع من السحابة" (Download cloud copy and replace local)
+  // 1. User selects "دمج البيانات (مستحسن)" (Smart Database Merge)
+  const handleMergeData = async (): Promise<void> => {
+    setIsMerging(true)
+    try {
+      const res = await window.api.dropbox.mergeFromCloud()
+      if (res.success) {
+        const stats = res.stats
+        const customersInfo = stats?.customersAdded
+          ? `إضافة ${stats.customersAdded} عميل جديد`
+          : 'لا يوجد عملاء جدد'
+        const txInfo = stats?.transactionsAdded
+          ? `إضافة ${stats.transactionsAdded} حركة جديدة`
+          : 'لا توجد حركات جديدة'
+
+        toast.success(
+          `تم دمج البيانات السحابية والمحلية بنجاح (${customersInfo}، ${txInfo}) وحفظ النتيجة بالسحابة`,
+          'تم دمج البيانات بنجاح'
+        )
+        onClose()
+        await onResolved()
+      } else {
+        toast.error(res.error || 'فشلت عملية دمج البيانات السحابية', 'خطأ في الدمج')
+      }
+    } catch (err) {
+      console.error('Error merging cloud data:', err)
+      toast.error((err as Error).message || 'حدث خطأ أثناء دمج البيانات', 'خطأ')
+    } finally {
+      setIsMerging(false)
+    }
+  }
+
+  // 2. User selects "استرجاع من السحابة" (Download cloud copy and replace local)
   const handleRestoreFromCloud = async (): Promise<void> => {
     setIsRestoring(true)
     try {
@@ -70,7 +104,7 @@ export function DropboxConflictDialog({
     }
   }
 
-  // 2. User selects "رفع البيانات الحالية" (Upload local copy and overwrite cloud)
+  // 3. User selects "رفع البيانات الحالية" (Upload local copy and overwrite cloud)
   const handleUploadLocalToCloud = async (): Promise<void> => {
     setIsUploading(true)
     try {
@@ -93,7 +127,7 @@ export function DropboxConflictDialog({
     }
   }
 
-  const isBusy = isRestoring || isUploading
+  const isBusy = isMerging || isRestoring || isUploading
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !isBusy && !open && onClose()}>
@@ -231,46 +265,96 @@ export function DropboxConflictDialog({
               اختر الإجراء الذي ترغب في تنفيذه:
             </span>
 
-            {/* Option 1: Restore from Cloud */}
-            <div className="p-4 rounded-xl border border-border hover:border-blue-400 dark:hover:border-blue-700 transition-colors bg-card space-y-3">
+            {/* Option 1: Smart Merge (Recommended) */}
+            <div className="p-4 rounded-xl border-2 border-emerald-500/70 dark:border-emerald-500/80 bg-emerald-50/40 dark:bg-emerald-950/25 space-y-3 shadow-xs ring-1 ring-emerald-500/20">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-2.5">
-                  <div className="p-2 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 shrink-0 mt-0.5">
-                    <Download className="h-5 w-5" />
+                  <div className="p-2.5 rounded-xl bg-emerald-600 text-white shrink-0 mt-0.5 shadow-xs">
+                    <Sparkles className="h-5 w-5" />
                   </div>
                   <div>
-                    <div className="flex items-center gap-2">
-                      <h4 className="text-xs font-bold text-foreground">
-                        الخيار 1: استبدال البيانات المحلية بالنسخة السحابية (استرجاع من السحابة)
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h4 className="text-sm font-bold text-emerald-950 dark:text-emerald-100">
+                        الخيار 1: دمج بيانات الجهاز مع السحابة (مستحسن)
                       </h4>
-                      <Badge className="bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-300 text-[10px]">
-                        موصى به للأجهزة الجديدة
+                      <Badge className="bg-emerald-600 text-white hover:bg-emerald-700 text-[10px] font-bold gap-1 px-2 py-0.5 shadow-2xs">
+                        <ShieldCheck className="h-3 w-3" />
+                        <span>مستحسن - يمنع فقدان أي بيانات</span>
                       </Badge>
                     </div>
-                    <p className="text-[11px] text-muted-foreground mt-1 leading-relaxed">
-                      تنزيل بيانات السحابة واستبدال ما هو موجود على هذا الجهاز. مناسب تماماً عند فتح
-                      البرنامج على جهاز جديد أو بعد فورمات الجهاز لاسترجاع دفتر حساباتك كما كان.
-                      (سيتم حفظ نسخة احتياطية محلية للطوارئ تلقائياً).
+                    <p className="text-xs text-muted-foreground mt-1.5 leading-relaxed">
+                      الاحتفاظ ببيانات هذا الجهاز مع إضافة أي عملاء أو معاملات جديدة مسجلة على السحابة
+                      دون مسح أي سجلات موجودة. سيتم أيضاً رفع نتيجة الدمج المكتملة إلى Dropbox فوراً
+                      ليصبح كلا الطرفين متطابقين تماماً بأحدث البيانات.
                     </p>
                   </div>
                 </div>
               </div>
 
-              <div className="flex justify-end pt-1">
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium">
+                  ✓ لا يحذف أي عميل أو حركة مسجلة على هذا الجهاز
+                </span>
                 <Button
                   type="button"
-                  onClick={handleRestoreFromCloud}
+                  onClick={handleMergeData}
                   disabled={isBusy}
-                  className="gap-2 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs"
+                  className="gap-2 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs px-4 h-9"
                 >
-                  {isRestoring ? (
+                  {isMerging ? (
                     <>
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>جاري الاسترجاع والتحديث...</span>
+                      <span>جاري الدمج والتحديث السحابي...</span>
                     </>
                   ) : (
                     <>
-                      <Download className="h-3.5 w-3.5 ml-1" />
+                      <GitMerge className="h-3.5 w-3.5 ml-1" />
+                      <span>دمج البيانات الذكي الآن</span>
+                    </>
+                  )}
+                </Button>
+              </div>
+            </div>
+
+            {/* Option 2: Restore from Cloud */}
+            <div className="p-3.5 rounded-xl border border-border hover:border-blue-400 dark:hover:border-blue-700 transition-colors bg-card space-y-2.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <div className="p-2 rounded-lg bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 shrink-0 mt-0.5">
+                    <Download className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h4 className="text-xs font-bold text-foreground">
+                        الخيار 2: استبدال البيانات المحلية بالسحابة (استرجاع من السحابة)
+                      </h4>
+                      <Badge variant="outline" className="text-[10px]">
+                        للأجهزة الجديدة أو بعد الفورمات
+                      </Badge>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground mt-1 leading-relaxed">
+                      تنزيل بيانات السحابة واستبدال ما هو موجود على هذا الجهاز بالكامل. مناسب إذا كنت تريد إلغاء التعديلات المحلية والرجوع إلى ما كان في السحابة.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-0.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleRestoreFromCloud}
+                  disabled={isBusy}
+                  className="gap-1.5 text-xs font-semibold text-foreground hover:bg-accent h-8"
+                >
+                  {isRestoring ? (
+                    <>
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      <span>جاري الاسترجاع...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Download className="h-3 w-3 ml-1" />
                       <span>تحميل واسترجاع بيانات السحابة</span>
                     </>
                   )}
@@ -278,47 +362,45 @@ export function DropboxConflictDialog({
               </div>
             </div>
 
-            {/* Option 2: Upload Local */}
-            <div className="p-4 rounded-xl border border-border hover:border-blue-400 dark:hover:border-blue-700 transition-colors bg-card space-y-3">
+            {/* Option 3: Upload Local to Cloud */}
+            <div className="p-3.5 rounded-xl border border-border hover:border-blue-400 dark:hover:border-blue-700 transition-colors bg-card space-y-2.5">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-2.5">
                   <div className="p-2 rounded-lg bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 shrink-0 mt-0.5">
-                    <Upload className="h-5 w-5" />
+                    <Upload className="h-4 w-4" />
                   </div>
                   <div>
                     <div className="flex items-center gap-2">
                       <h4 className="text-xs font-bold text-foreground">
-                        الخيار 2: استبدال النسخة السحابية بالبيانات المحلية (رفع البيانات الحالية)
+                        الخيار 3: استبدال بيانات السحابة بالبيانات المحلية (رفع البيانات الحالية)
                       </h4>
                       <Badge variant="outline" className="text-[10px]">
                         إذا كان هذا الجهاز أحدث
                       </Badge>
                     </div>
                     <p className="text-[11px] text-muted-foreground mt-1 leading-relaxed">
-                      رفع بيانات هذا الجهاز لتصبح هي النسخة السحابية المعتمدة على Dropbox واستبدال
-                      ما هو محفوظ بالسحابة سابقاً. مناسب إذا كنت قد سجلت حركات جديدة على هذا الجهاز
-                      وتريد اعتمادها.
+                      رفع بيانات هذا الجهاز لتصبح هي النسخة السحابية المعتمدة على Dropbox واستبدال ما هو محفوظ بالسحابة سابقاً.
                     </p>
                   </div>
                 </div>
               </div>
 
-              <div className="flex justify-end pt-1">
+              <div className="flex justify-end pt-0.5">
                 <Button
                   type="button"
                   variant="outline"
                   onClick={handleUploadLocalToCloud}
                   disabled={isBusy}
-                  className="gap-2 text-xs font-bold border-blue-300 dark:border-blue-800 text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/40"
+                  className="gap-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300 border-blue-300 dark:border-blue-800 hover:bg-blue-50 dark:hover:bg-blue-950/40 h-8"
                 >
                   {isUploading ? (
                     <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <Loader2 className="h-3 w-3 animate-spin" />
                       <span>جاري رفع البيانات...</span>
                     </>
                   ) : (
                     <>
-                      <Upload className="h-3.5 w-3.5 ml-1" />
+                      <Upload className="h-3 w-3 ml-1" />
                       <span>رفع واعتماد بيانات هذا الجهاز</span>
                     </>
                   )}

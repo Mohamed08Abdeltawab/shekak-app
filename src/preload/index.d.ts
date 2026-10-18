@@ -126,6 +126,19 @@ export interface DropboxRestoreResult {
   error?: string
 }
 
+export interface MergeStats {
+  customersAdded: number
+  customersMatched: number
+  transactionsAdded: number
+}
+
+export interface DropboxMergeResult {
+  success: boolean
+  stats?: MergeStats
+  timestamp?: string
+  error?: string
+}
+
 export interface DropboxConflictCheckResult {
   hasConflict: boolean
   details?: ConflictDetails | null
@@ -188,6 +201,7 @@ export interface ShekakAPI {
     setSyncSettings: (settings: DropboxSyncSettings) => Promise<DropboxStatus>
     syncNow: () => Promise<DropboxSyncResult>
     restoreFromCloud: () => Promise<DropboxRestoreResult>
+    mergeFromCloud: () => Promise<DropboxMergeResult>
     checkConflict: () => Promise<DropboxConflictCheckResult>
   }
   onDatabaseRestored: (callback: () => void) => () => void

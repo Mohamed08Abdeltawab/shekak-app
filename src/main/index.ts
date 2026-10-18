@@ -28,6 +28,7 @@ import {
   setDropboxSyncSettings,
   syncDatabaseToDropbox,
   restoreDatabaseFromDropbox,
+  mergeDatabaseFromDropbox,
   checkDropboxConflict,
   handleAppBeforeQuit,
   type DropboxSyncSettings
@@ -275,6 +276,10 @@ app.whenReady().then(() => {
 
   ipcMain.handle('dropbox:restoreFromCloud', async () => {
     return restoreDatabaseFromDropbox(mainWindow)
+  })
+
+  ipcMain.handle('dropbox:mergeFromCloud', async () => {
+    return mergeDatabaseFromDropbox(mainWindow)
   })
 
   ipcMain.handle('dropbox:checkConflict', async () => {

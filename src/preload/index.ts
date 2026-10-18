@@ -71,6 +71,7 @@ const api = {
       ipcRenderer.invoke('dropbox:setSyncSettings', settings),
     syncNow: () => ipcRenderer.invoke('dropbox:syncNow'),
     restoreFromCloud: () => ipcRenderer.invoke('dropbox:restoreFromCloud'),
+    mergeFromCloud: () => ipcRenderer.invoke('dropbox:mergeFromCloud'),
     checkConflict: () => ipcRenderer.invoke('dropbox:checkConflict')
   },
   onDatabaseRestored: (callback: () => void) => {

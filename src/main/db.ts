@@ -127,6 +127,255 @@ export async function restoreDatabaseBackup(sourcePath: string): Promise<void> {
   initDatabase()
 }
 
+export interface MergeStats {
+  customersAdded: number
+  customersMatched: number
+  transactionsAdded: number
+}
+
+/**
+ * Normalizes a phone number for comparison (strips spaces, dashes, parentheses, pluses).
+ */
+export function normalizePhone(phone: string | null | undefined): string {
+  if (!phone) return ''
+  return phone.replace(/[\s\-\(\)\+]/g, '').trim()
+}
+
+/**
+ * Normalizes an Arabic or general name for matching:
+ * - Trims and collapses multiple spaces
+ * - Lowercases Latin characters
+ * - Normalizes Arabic diacritics / tashkeel
+ * - Normalizes Arabic letters: [أإآٱ] -> ا, ة -> ه, ى -> ي
+ */
+export function normalizeArabicName(name: string | null | undefined): string {
+  if (!name) return ''
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/\s+/g, ' ')
+}
+
+/**
+ * Smart Database Merge:
+ * Merges cloud SQLite database at `sourceDbPath` into the active local database.
+ * 1. Validates cloud DB schema.
+ * 2. Creates emergency local pre-merge backup snapshot.
+ * 3. Reconciles customers (matches by phone or normalized name, maps cloud IDs to local IDs, inserts new).
+ * 4. Reconciles transactions (detects duplicates via multiset composite signature, inserts missing entries).
+ * 5. Operates entirely inside a single SQLite transaction with automatic rollback on error.
+ */
+export function mergeCloudDatabase(sourceDbPath: string): MergeStats {
+  // 1. Verify and read from cloud DB
+  let sourceDb: Database.Database | null = null
+  let cloudCustomers: Customer[] = []
+  let cloudTransactions: Transaction[] = []
+
+  try {
+    sourceDb = new Database(sourceDbPath, { readonly: true, fileMustExist: true })
+    const hasCustomers = sourceDb
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='customers'")
+      .get()
+    const hasTransactions = sourceDb
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='transactions'")
+      .get()
+
+    if (!hasCustomers || !hasTransactions) {
+      throw new Error('ملف السحابة غير صالح أو لا يحتوي على جداول دفتر الشكك')
+    }
+
+    cloudCustomers = sourceDb
+      .prepare('SELECT id, name, phone, notes, created_at FROM customers')
+      .all() as Customer[]
+    cloudTransactions = sourceDb
+      .prepare(
+        'SELECT id, customer_id, type, amount, item_name, date, notes, created_at FROM transactions'
+      )
+      .all() as Transaction[]
+  } catch (err) {
+    throw new Error(`تعذر قراءة بيانات السحابة للدمج: ${(err as Error).message}`)
+  } finally {
+    if (sourceDb) {
+      try {
+        sourceDb.close()
+      } catch {}
+    }
+  }
+
+  // 2. Pre-merge Safety: Create emergency snapshot before modifying anything
+  const dbPath = getDbFilePath()
+  if (fs.existsSync(dbPath)) {
+    try {
+      const preMergeBackupPath = `${dbPath}.pre_merge_backup`
+      fs.copyFileSync(dbPath, preMergeBackupPath)
+      console.log(`[Database] Created pre-merge safety backup at: ${preMergeBackupPath}`)
+    } catch (backupErr) {
+      console.warn('Could not create pre-merge backup:', backupErr)
+    }
+  }
+
+  // 3. Prepare local database and statements
+  const localDb = getDatabase()
+
+  let customersAdded = 0
+  let customersMatched = 0
+  let transactionsAdded = 0
+
+  // Execute merge within a single SQLite transaction
+  const executeMerge = localDb.transaction(() => {
+    // Read current local state
+    const localCustomers = localDb
+      .prepare('SELECT id, name, phone, notes, created_at FROM customers')
+      .all() as Customer[]
+    const localTransactions = localDb
+      .prepare(
+        'SELECT id, customer_id, type, amount, item_name, date, notes, created_at FROM transactions'
+      )
+      .all() as Transaction[]
+
+    // Build lookups for matching local customers
+    const phoneToLocalId = new Map<string, number>()
+    const nameToLocalId = new Map<string, number>()
+
+    for (const lc of localCustomers) {
+      const normPhone = normalizePhone(lc.phone)
+      if (normPhone) {
+        phoneToLocalId.set(normPhone, lc.id)
+      }
+      const normName = normalizeArabicName(lc.name)
+      if (normName) {
+        nameToLocalId.set(normName, lc.id)
+      }
+    }
+
+    const insertCustomerStmt = localDb.prepare(`
+      INSERT INTO customers (name, phone, notes, created_at)
+      VALUES (?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))
+    `)
+
+    const cloudToLocalCustomerIdMap = new Map<number, number>()
+
+    // A. Reconcile Customers
+    for (const cc of cloudCustomers) {
+      let matchedLocalId: number | undefined
+
+      const normPhone = normalizePhone(cc.phone)
+      if (normPhone && phoneToLocalId.has(normPhone)) {
+        matchedLocalId = phoneToLocalId.get(normPhone)
+      }
+
+      if (!matchedLocalId) {
+        const normName = normalizeArabicName(cc.name)
+        if (normName && nameToLocalId.has(normName)) {
+          matchedLocalId = nameToLocalId.get(normName)
+        }
+      }
+
+      if (matchedLocalId !== undefined) {
+        // Customer already exists locally
+        cloudToLocalCustomerIdMap.set(cc.id, matchedLocalId)
+        customersMatched++
+      } else {
+        // Customer exists only in the cloud -> insert into local database
+        const res = insertCustomerStmt.run(
+          cc.name.trim(),
+          cc.phone?.trim() || null,
+          cc.notes?.trim() || null,
+          cc.created_at || null
+        )
+        const newLocalId = Number(res.lastInsertRowid)
+        cloudToLocalCustomerIdMap.set(cc.id, newLocalId)
+        customersAdded++
+
+        if (normPhone) phoneToLocalId.set(normPhone, newLocalId)
+        const normName = normalizeArabicName(cc.name)
+        if (normName) nameToLocalId.set(normName, newLocalId)
+      }
+    }
+
+    // B. Reconcile Transactions & Ledger Entries
+    // Multiset frequency map to prevent duplicating identical transactions
+    const localTxFreq = new Map<string, number>()
+
+    const makeTxKey = (
+      customerId: number,
+      type: string,
+      amount: number,
+      date: string,
+      itemName: string | null | undefined
+    ): string => {
+      const normItem = (itemName || '').trim().toLowerCase()
+      const normDate = (date || '').trim()
+      const normAmt = Number(amount).toFixed(2)
+      return `${customerId}|${type}|${normAmt}|${normDate}|${normItem}`
+    }
+
+    for (const lt of localTransactions) {
+      const key = makeTxKey(lt.customer_id, lt.type, lt.amount, lt.date, lt.item_name)
+      localTxFreq.set(key, (localTxFreq.get(key) || 0) + 1)
+    }
+
+    const insertTransactionStmt = localDb.prepare(`
+      INSERT INTO transactions (customer_id, type, amount, item_name, date, notes, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))
+    `)
+
+    for (const ct of cloudTransactions) {
+      const resolvedCustomerId = cloudToLocalCustomerIdMap.get(ct.customer_id)
+      if (!resolvedCustomerId) {
+        console.warn(`[Merge] Skipping orphan cloud transaction (customer ${ct.customer_id})`)
+        continue
+      }
+
+      const key = makeTxKey(resolvedCustomerId, ct.type, ct.amount, ct.date, ct.item_name)
+      const existingCount = localTxFreq.get(key) || 0
+
+      if (existingCount > 0) {
+        // Transaction already present locally
+        localTxFreq.set(key, existingCount - 1)
+      } else {
+        // Missing in local -> insert
+        insertTransactionStmt.run(
+          resolvedCustomerId,
+          ct.type,
+          ct.amount,
+          ct.item_name?.trim() || null,
+          ct.date,
+          ct.notes?.trim() || null,
+          ct.created_at || null
+        )
+        transactionsAdded++
+      }
+    }
+
+    // Verify foreign key integrity
+    localDb.pragma('foreign_key_check')
+  })
+
+  executeMerge()
+
+  // Flush WAL to persist changes
+  try {
+    localDb.pragma('wal_checkpoint(TRUNCATE)')
+  } catch (checkpointErr) {
+    console.warn('WAL checkpoint after merge warning:', checkpointErr)
+  }
+
+  console.log(
+    `[Database Merge Completed]: ${customersAdded} customers added, ${customersMatched} matched, ${transactionsAdded} transactions added.`
+  )
+
+  return {
+    customersAdded,
+    customersMatched,
+    transactionsAdded
+  }
+}
+
 export interface LocalDbMetadata {
   filePath: string
   size: number
