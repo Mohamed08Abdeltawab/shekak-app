@@ -449,7 +449,7 @@ export async function connectDropbox(
 
     // Listen on fixed port 8912 matching Dropbox registered Redirect URI
     server.listen(OAUTH_PORT, () => {
-      const authUrl = `https://www.dropbox.com/oauth2/authorize?client_id=${DROPBOX_APP_KEY}&response_type=code&code_challenge=${codeChallenge}&code_challenge_method=S256&token_access_type=offline&redirect_uri=${encodeURIComponent(DROPBOX_REDIRECT_URI)}`
+      const authUrl = `https://www.dropbox.com/oauth2/authorize?client_id=${DROPBOX_APP_KEY}&response_type=code&code_challenge=${codeChallenge}&code_challenge_method=S256&token_access_type=offline&redirect_uri=${encodeURIComponent(DROPBOX_REDIRECT_URI)}&scope=files.content.write+files.content.read+account_info.read`
 
       // 2. Open dedicated Electron BrowserWindow for authentication
       authWindow = new BrowserWindow({
@@ -613,24 +613,37 @@ export async function syncDatabaseToDropbox(): Promise<DropboxSyncResult> {
     // 2. Create clean, lock-safe SQLite snapshot (flushes WAL checkpoint safely)
     await createDatabaseBackup(tempSnapshotPath)
 
-    // 3. Read file contents into buffer
-    const fileBuffer = await fs.promises.readFile(tempSnapshotPath)
+    // Ensure the temporary snapshot file exists before attempting upload
+    if (!fs.existsSync(tempSnapshotPath)) {
+      throw new Error(`تعذر العثور على ملف النسخة الاحتياطية المؤقت: ${tempSnapshotPath}`)
+    }
 
-    // 4. Upload to Dropbox /shekak_backup.db
+    const fileStats = fs.statSync(tempSnapshotPath)
+    console.log(
+      `[Dropbox] Temporary snapshot verified. Size: ${fileStats.size} bytes at: ${tempSnapshotPath}`
+    )
+
+    // 3. Safely read file contents into memory buffer
+    const fileBuffer = fs.readFileSync(tempSnapshotPath)
+
+    // 4. Upload to Dropbox App Folder (strictly formatted as "/shekak_backup.db")
+    const uploadArg = {
+      path: DROPBOX_BACKUP_PATH,
+      mode: { '.tag': 'overwrite' },
+      autorename: false,
+      mute: false
+    }
+
+    console.log('[Dropbox] Uploading backup to Dropbox with args:', JSON.stringify(uploadArg))
+
     const controller = new AbortController()
-    const timeoutId = setTimeout(() => controller.abort(), 45000)
+    const timeoutId = setTimeout(() => controller.abort(), 60000)
 
     const uploadRes = await fetch('https://content.dropboxapi.com/2/files/upload', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
-        'Dropbox-API-Arg': JSON.stringify({
-          path: DROPBOX_BACKUP_PATH,
-          mode: 'overwrite',
-          autorename: false,
-          mute: true,
-          strict_conflict: false
-        }),
+        'Dropbox-API-Arg': JSON.stringify(uploadArg),
         'Content-Type': 'application/octet-stream',
         'Content-Length': String(fileBuffer.length)
       },
@@ -642,12 +655,23 @@ export async function syncDatabaseToDropbox(): Promise<DropboxSyncResult> {
 
     if (!uploadRes.ok) {
       const errText = await uploadRes.text()
-      console.error('Dropbox upload error response:', errText)
-      let errMsg = 'فشل رفع ملف النسخة الاحتياطية إلى Dropbox'
+      let parsed: any = null
       try {
-        const parsed = JSON.parse(errText)
-        if (parsed.error_summary) errMsg = `فشل رفع الملف: ${parsed.error_summary}`
+        parsed = JSON.parse(errText)
       } catch {}
+
+      console.error('[Dropbox Upload Rejection Status]:', uploadRes.status, uploadRes.statusText)
+      console.error('[Dropbox Upload Rejection Body]:', errText)
+      console.error('Dropbox rejection details - error.error:', parsed?.error)
+      console.error('Dropbox rejection details - error.status:', uploadRes.status)
+      console.error('Dropbox rejection details - error.response?.text:', errText)
+
+      let errMsg = 'فشل رفع ملف النسخة الاحتياطية إلى Dropbox'
+      if (parsed?.error_summary) {
+        errMsg = `فشل رفع الملف: ${parsed.error_summary}`
+      } else if (errText) {
+        errMsg = `فشل رفع الملف (${uploadRes.status}): ${errText}`
+      }
 
       const config = loadConfig()
       config.lastSyncStatus = 'failed'
@@ -664,9 +688,15 @@ export async function syncDatabaseToDropbox(): Promise<DropboxSyncResult> {
     config.lastSyncError = null
     saveConfig(config)
 
+    console.log('[Dropbox] Database backup uploaded and synced successfully at:', now)
     return { success: true, timestamp: now }
   } catch (err: unknown) {
-    console.error('Dropbox sync exception:', err)
+    const errorObj = err as any
+    console.error('[Dropbox Sync Exception Details]:', err)
+    console.error('Dropbox error.error:', errorObj?.error)
+    console.error('Dropbox error.status:', errorObj?.status)
+    console.error('Dropbox error.response?.text:', errorObj?.response?.text || errorObj?.response)
+
     let errorMessage = (err as Error).message || 'حدث خطأ غير متوقع أثناء المزامنة'
     if (
       err instanceof Error &&
@@ -689,7 +719,7 @@ export async function syncDatabaseToDropbox(): Promise<DropboxSyncResult> {
     // 5. Always clean up temporary snapshot file
     try {
       if (fs.existsSync(tempSnapshotPath)) {
-        await fs.promises.unlink(tempSnapshotPath)
+        fs.unlinkSync(tempSnapshotPath)
       }
     } catch (cleanupErr) {
       console.warn('Failed to delete temporary sync snapshot:', cleanupErr)
