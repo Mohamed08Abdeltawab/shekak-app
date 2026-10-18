@@ -1,0 +1,65 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build & Distribution outputs (Electron-Vite & Electron-Builder)
+out/
+dist/
+release/
+*.exe
+*.dmg
+*.AppImage
+*.snap
+*.deb
+*.zip
+
+# SQLite Database & Local Data (better-sqlite3)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+shekak.db*
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+
+# Logs
+*.log
+*.log.*
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Linters, Bundlers & Compilers Cache
+.eslintcache
+.vite/
+.cache/
+*.tsbuildinfo
+
+# IDEs & Code Editors
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/settings.json
+*.sublime-project
+*.sublime-workspace
+*.swp
+*.swo
+
+# Operating System Files
+.DS_Store
+.DS_Store?
+._*
+Thumbs.db
+ehthumbs.db
+[Dd]esktop.ini
+
+# Temporary files
+*.tmp
+*.temp

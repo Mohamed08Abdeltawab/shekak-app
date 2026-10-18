@@ -1,0 +1,80 @@
+import { ElectronAPI } from '@electron-toolkit/preload'
+
+export interface Customer {
+  id: number
+  name: string
+  phone: string | null
+  notes: string | null
+  created_at: string
+}
+
+export interface CustomerWithBalance extends Customer {
+  total_debt: number
+}
+
+export type TransactionType = 'debt' | 'payment'
+
+export interface Transaction {
+  id: number
+  customer_id: number
+  type: TransactionType
+  amount: number
+  item_name: string | null
+  date: string
+  notes: string | null
+  created_at: string
+}
+
+export interface NewTransactionInput {
+  customerId: number
+  type: TransactionType
+  amount: number
+  itemName?: string
+  date: string
+  notes?: string
+}
+
+export interface TodayStats {
+  operationsCount: number
+  totalDebt: number
+  totalPayment: number
+  netFlow: number
+}
+
+export interface ShekakAPI {
+  checkDbStatus: () => Promise<{ success: boolean; data?: unknown; error?: string }>
+
+  // Customer Operations
+  getCustomers: () => Promise<CustomerWithBalance[]>
+  getCustomersWithBalance: () => Promise<CustomerWithBalance[]>
+  addCustomer: (name: string, phone?: string, notes?: string) => Promise<Customer>
+  updateCustomer: (id: number, name: string, phone?: string, notes?: string) => Promise<Customer>
+  deleteCustomer: (id: number) => Promise<boolean>
+
+  // Transaction Operations
+  getCustomerTransactions: (customerId: number) => Promise<Transaction[]>
+  addTransaction: (data: NewTransactionInput) => Promise<Transaction>
+  deleteTransaction: (id: number) => Promise<boolean>
+  getTodaySummary: () => Promise<TodayStats>
+
+  // Nested namespace helpers
+  customers: {
+    getAll: () => Promise<CustomerWithBalance[]>
+    add: (name: string, phone?: string, notes?: string) => Promise<Customer>
+    update: (id: number, name: string, phone?: string, notes?: string) => Promise<Customer>
+    delete: (id: number) => Promise<boolean>
+  }
+  transactions: {
+    getByCustomer: (customerId: number) => Promise<Transaction[]>
+    add: (data: NewTransactionInput) => Promise<Transaction>
+    delete: (id: number) => Promise<boolean>
+    getTodaySummary: () => Promise<TodayStats>
+  }
+}
+
+declare global {
+  interface Window {
+    electron: ElectronAPI
+    api: ShekakAPI
+  }
+}
