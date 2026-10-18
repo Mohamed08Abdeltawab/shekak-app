@@ -53,9 +53,7 @@ export function Toaster(): React.JSX.Element {
               {isWarning && (
                 <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400 stroke-[2.2]" />
               )}
-              {isInfo && (
-                <Info className="h-5 w-5 text-sky-600 dark:text-sky-400 stroke-[2.2]" />
-              )}
+              {isInfo && <Info className="h-5 w-5 text-sky-600 dark:text-sky-400 stroke-[2.2]" />}
             </div>
 
             {/* Content */}

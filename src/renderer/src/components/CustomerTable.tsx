@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import {
   ReceiptText,
   Trash2,
+  Pencil,
   Phone,
   Calendar,
   User,
@@ -27,6 +28,7 @@ interface CustomerTableProps {
   isLoading: boolean
   searchQuery: string
   onOpenStatement: (customer: CustomerWithBalance) => void
+  onRequestEdit?: (customer: CustomerWithBalance) => void
   onRequestDelete: (customer: CustomerWithBalance) => void
   onClearSearch: () => void
   onOpenAddCustomer?: () => void
@@ -37,6 +39,7 @@ export function CustomerTable({
   isLoading,
   searchQuery,
   onOpenStatement,
+  onRequestEdit,
   onRequestDelete,
   onClearSearch,
   onOpenAddCustomer
@@ -212,6 +215,19 @@ export function CustomerTable({
                       <ReceiptText className="h-3.5 w-3.5 ml-1" />
                       <span>كشف الحساب</span>
                     </Button>
+
+                    {onRequestEdit && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => onRequestEdit(customer)}
+                        className="h-8 w-8 p-0 text-muted-foreground hover:text-primary hover:bg-primary/10"
+                        title="تعديل بيانات العميل"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        <span className="sr-only">تعديل</span>
+                      </Button>
+                    )}
 
                     <Button
                       variant="ghost"

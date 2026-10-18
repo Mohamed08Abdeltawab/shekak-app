@@ -10,12 +10,14 @@ import {
   deleteCustomer,
   getCustomerTransactions,
   addTransaction,
+  updateTransaction,
   deleteTransaction,
   getTodayStats,
   getDatabaseStatus,
   createDatabaseBackup,
   restoreDatabaseBackup,
-  type NewTransactionInput
+  type NewTransactionInput,
+  type UpdateTransactionInput
 } from './db'
 import { exportCustomerLedgerToPdf, printCustomerLedger, exportDataToCsv } from './export'
 
@@ -28,7 +30,7 @@ function createWindow(): void {
     height: 670,
     show: false,
     autoHideMenuBar: true,
-    ...(process.platform === 'linux' ? { icon } : {}),
+    icon,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false
@@ -137,6 +139,21 @@ app.whenReady().then(() => {
   ipcMain.handle('transactions:add', (_event, data: NewTransactionInput) => {
     return addTransaction(data)
   })
+
+  ipcMain.handle(
+    'transactions:update',
+    (
+      _event,
+      idOrData: number | ({ id: number } & UpdateTransactionInput),
+      data?: UpdateTransactionInput
+    ) => {
+      if (typeof idOrData === 'object' && idOrData !== null) {
+        const { id, ...rest } = idOrData
+        return updateTransaction(id, rest)
+      }
+      return updateTransaction(idOrData, data!)
+    }
+  )
 
   ipcMain.handle('transactions:delete', (_event, id: number) => {
     return deleteTransaction(id)

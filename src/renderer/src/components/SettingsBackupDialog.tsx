@@ -44,10 +44,7 @@ export function SettingsBackupDialog({
     try {
       const res = await window.api.createBackup()
       if (res.success && res.filePath) {
-        toast.success(
-          `تم حفظ النسخة الاحتياطية بنجاح في: ${res.filePath}`,
-          'نجاح النسخ الاحتياطي'
-        )
+        toast.success(`تم حفظ النسخة الاحتياطية بنجاح في: ${res.filePath}`, 'نجاح النسخ الاحتياطي')
       } else if (!res.canceled && res.error) {
         toast.error(res.error, 'خطأ في النسخ الاحتياطي')
       }
@@ -84,7 +81,10 @@ export function SettingsBackupDialog({
   }
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !isRestoring && !isBackingUp && !open && onClose()}>
+    <Dialog
+      open={isOpen}
+      onOpenChange={(open) => !isRestoring && !isBackingUp && !open && onClose()}
+    >
       <DialogContent className="sm:max-w-xl">
         <DialogHeader className="border-b pb-4">
           <div className="flex items-center gap-3">
@@ -108,7 +108,9 @@ export function SettingsBackupDialog({
             <div className="flex items-center gap-2.5">
               <Database className="h-4 w-4 text-primary" />
               <div>
-                <span className="text-xs font-bold block text-foreground">حالة قاعدة البيانات المحلية</span>
+                <span className="text-xs font-bold block text-foreground">
+                  حالة قاعدة البيانات المحلية
+                </span>
                 <span className="text-[11px] text-muted-foreground">
                   SQLite مع دعم تقنية الكتابة المسبقة السريعة (WAL)
                 </span>
@@ -138,7 +140,8 @@ export function SettingsBackupDialog({
               <div className="flex-1 min-w-0">
                 <h4 className="text-sm font-bold text-foreground">إنشاء نسخة احتياطية جديدة</h4>
                 <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
-                  احفظ نسخة كاملة من سجل العملاء والمعاملات على فلاشة USB أو مجلد خارجي أو قرص تخزين سحابي لحماية بياناتك من تلف الجهاز أو الأعطال المفاجئة.
+                  احفظ نسخة كاملة من سجل العملاء والمعاملات على فلاشة USB أو مجلد خارجي أو قرص تخزين
+                  سحابي لحماية بياناتك من تلف الجهاز أو الأعطال المفاجئة.
                 </p>
               </div>
             </div>
@@ -174,7 +177,8 @@ export function SettingsBackupDialog({
               <div className="flex-1 min-w-0">
                 <h4 className="text-sm font-bold text-foreground">استعادة نسخة احتياطية</h4>
                 <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
-                  استرجاع بيانات الدفتر وحسابات العملاء من ملف نسخة احتياطية سابقة تم إنشاؤها عبر التطبيق (<code className="font-mono text-[11px]">.db</code>).
+                  استرجاع بيانات الدفتر وحسابات العملاء من ملف نسخة احتياطية سابقة تم إنشاؤها عبر
+                  التطبيق (<code className="font-mono text-[11px]">.db</code>).
                 </p>
               </div>
             </div>
@@ -183,9 +187,12 @@ export function SettingsBackupDialog({
             <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 rounded-lg text-xs flex items-start gap-2.5">
               <AlertTriangle className="h-4 w-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
               <div className="space-y-0.5">
-                <span className="font-bold text-rose-700 dark:text-rose-300 block">تحذير أمان هام:</span>
+                <span className="font-bold text-rose-700 dark:text-rose-300 block">
+                  تحذير أمان هام:
+                </span>
                 <p className="text-rose-600 dark:text-rose-400 leading-relaxed">
-                  استعادة نسخة سابقة ستقوم بحذف واستبدال جميع بيانات الدفتر الحالية بالبيانات الموجودة في ملف النسخة. لا يمكن التراجع بعد إتمام العملية.
+                  استعادة نسخة سابقة ستقوم بحذف واستبدال جميع بيانات الدفتر الحالية بالبيانات
+                  الموجودة في ملف النسخة. لا يمكن التراجع بعد إتمام العملية.
                 </p>
               </div>
             </div>

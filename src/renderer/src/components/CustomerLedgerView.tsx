@@ -31,13 +31,16 @@ import {
   RefreshCw,
   Printer,
   FileText,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Pencil
 } from 'lucide-react'
 import type { CustomerWithBalance, Transaction } from '../../../preload/index.d'
 import { formatCurrency, formatDate, formatPhone } from '../lib/utils'
 import { toast } from '@/lib/toast'
 import { AddDebtDialog } from './AddDebtDialog'
 import { AddPaymentDialog } from './AddPaymentDialog'
+import { EditTransactionDialog } from './EditTransactionDialog'
+import { EditCustomerDialog } from './EditCustomerDialog'
 import { DeleteTransactionDialog } from './DeleteTransactionDialog'
 
 interface CustomerLedgerViewProps {
@@ -59,7 +62,9 @@ export function CustomerLedgerView({
   // Modals and action states
   const [isAddDebtOpen, setIsAddDebtOpen] = useState<boolean>(false)
   const [isAddPaymentOpen, setIsAddPaymentOpen] = useState<boolean>(false)
+  const [txToEdit, setTxToEdit] = useState<Transaction | null>(null)
   const [txToDelete, setTxToDelete] = useState<Transaction | null>(null)
+  const [isEditCustomerOpen, setIsEditCustomerOpen] = useState<boolean>(false)
   const [copiedPhone, setCopiedPhone] = useState<boolean>(false)
   const [isPrinting, setIsPrinting] = useState<boolean>(false)
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false)
@@ -358,6 +363,16 @@ export function CustomerLedgerView({
                   <Badge variant="outline" className="text-[11px] font-mono text-muted-foreground">
                     #{customer.id}
                   </Badge>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setIsEditCustomerOpen(true)}
+                    className="h-7 px-2 text-xs text-muted-foreground hover:text-primary hover:bg-primary/10 gap-1 border border-border/50"
+                    title="تعديل بيانات العميل"
+                  >
+                    <Pencil className="h-3 w-3" />
+                    <span>تعديل البيانات</span>
+                  </Button>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-y-1.5 gap-x-4 text-xs text-muted-foreground pt-0.5">
@@ -663,15 +678,15 @@ export function CustomerLedgerView({
             <Table>
               <TableHeader className="bg-muted/40">
                 <TableRow className="hover:bg-transparent">
-                  <TableHead className="w-[18%] font-bold text-foreground">التاريخ</TableHead>
-                  <TableHead className="w-[16%] font-bold text-foreground">نوع الحركة</TableHead>
-                  <TableHead className="w-[30%] font-bold text-foreground">
+                  <TableHead className="w-[17%] font-bold text-foreground">التاريخ</TableHead>
+                  <TableHead className="w-[15%] font-bold text-foreground">نوع الحركة</TableHead>
+                  <TableHead className="w-[28%] font-bold text-foreground">
                     البيان / الصنف
                   </TableHead>
                   <TableHead className="w-[18%] font-bold text-foreground">المبلغ</TableHead>
                   <TableHead className="w-[12%] font-bold text-foreground">ملاحظات</TableHead>
-                  <TableHead className="w-[6%] text-center font-bold text-foreground">
-                    إجراء
+                  <TableHead className="w-[10%] text-center font-bold text-foreground">
+                    الإجراءات
                   </TableHead>
                 </TableRow>
               </TableHeader>
@@ -734,18 +749,30 @@ export function CustomerLedgerView({
                         {tx.notes ? <span>{tx.notes}</span> : <span className="opacity-40">-</span>}
                       </TableCell>
 
-                      {/* 6. إجراءات (حذف المعاملة) */}
+                      {/* 6. إجراءات (تعديل وحذف المعاملة) */}
                       <TableCell className="text-center">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setTxToDelete(tx)}
-                          className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                          title="حذف هذه المعاملة"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                          <span className="sr-only">حذف</span>
-                        </Button>
+                        <div className="flex items-center justify-center gap-1">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setTxToEdit(tx)}
+                            className="h-8 w-8 p-0 text-muted-foreground hover:text-primary hover:bg-primary/10"
+                            title="تعديل هذه المعاملة"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            <span className="sr-only">تعديل</span>
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setTxToDelete(tx)}
+                            className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                            title="حذف هذه المعاملة"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span className="sr-only">حذف</span>
+                          </Button>
+                        </div>
                       </TableCell>
                     </TableRow>
                   )
@@ -772,7 +799,23 @@ export function CustomerLedgerView({
         onSuccess={handleTransactionSuccess}
       />
 
-      {/* Modal 3: Delete Transaction Confirmation Dialog */}
+      {/* Modal 3: Edit Transaction Dialog */}
+      <EditTransactionDialog
+        transaction={txToEdit}
+        isOpen={!!txToEdit}
+        onClose={() => setTxToEdit(null)}
+        onSuccess={handleTransactionSuccess}
+      />
+
+      {/* Modal 4: Edit Customer Dialog */}
+      <EditCustomerDialog
+        customer={customer}
+        isOpen={isEditCustomerOpen}
+        onClose={() => setIsEditCustomerOpen(false)}
+        onSuccess={onTransactionChanged}
+      />
+
+      {/* Modal 5: Delete Transaction Confirmation Dialog */}
       <DeleteTransactionDialog
         transaction={txToDelete}
         isOpen={!!txToDelete}

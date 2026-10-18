@@ -485,7 +485,12 @@ export async function exportDataToCsv(
     let resolvedFilename = defaultFilename
     let csvString = ''
 
-    if (data && typeof data === 'object' && Array.isArray(data.headers) && Array.isArray(data.rows)) {
+    if (
+      data &&
+      typeof data === 'object' &&
+      Array.isArray(data.headers) &&
+      Array.isArray(data.rows)
+    ) {
       if (data.defaultFilename) {
         resolvedFilename = data.defaultFilename
       }

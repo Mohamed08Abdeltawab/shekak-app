@@ -4,6 +4,7 @@ import { StatsOverview } from './components/StatsOverview'
 import { CustomerSearch } from './components/CustomerSearch'
 import { CustomerTable } from './components/CustomerTable'
 import { AddCustomerDialog } from './components/AddCustomerDialog'
+import { EditCustomerDialog } from './components/EditCustomerDialog'
 import { DeleteCustomerDialog } from './components/DeleteCustomerDialog'
 import { CustomerLedgerView } from './components/CustomerLedgerView'
 import { SettingsBackupDialog } from './components/SettingsBackupDialog'
@@ -29,11 +30,13 @@ export function App(): React.JSX.Element {
     stats,
     refreshData,
     addCustomer,
+    updateCustomer,
     deleteCustomer
   } = useCustomers()
 
   // Selected customer for dedicated ledger view
   const [selectedCustomerId, setSelectedCustomerId] = useState<number | null>(null)
+  const [customerToEdit, setCustomerToEdit] = useState<CustomerWithBalance | null>(null)
   const [customerToDelete, setCustomerToDelete] = useState<CustomerWithBalance | null>(null)
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false)
   const [isExportingAllCustomers, setIsExportingAllCustomers] = useState<boolean>(false)
@@ -172,6 +175,7 @@ export function App(): React.JSX.Element {
                 isLoading={isLoading}
                 searchQuery={searchQuery}
                 onOpenStatement={(customer) => setSelectedCustomerId(customer.id)}
+                onRequestEdit={(customer) => setCustomerToEdit(customer)}
                 onRequestDelete={(customer) => setCustomerToDelete(customer)}
                 onClearSearch={() => setSearchQuery('')}
               />
@@ -179,6 +183,14 @@ export function App(): React.JSX.Element {
           </>
         )}
       </main>
+
+      {/* Dialog for Editing Customer Details */}
+      <EditCustomerDialog
+        customer={customerToEdit}
+        isOpen={!!customerToEdit}
+        onClose={() => setCustomerToEdit(null)}
+        onUpdateCustomer={updateCustomer}
+      />
 
       {/* Confirmation Modal for Customer Deletion */}
       <DeleteCustomerDialog

@@ -35,6 +35,12 @@ export interface UseCustomersReturn {
     phone?: string,
     notes?: string
   ) => Promise<{ success: boolean; error?: string }>
+  updateCustomer: (
+    id: number,
+    name: string,
+    phone?: string,
+    notes?: string
+  ) => Promise<{ success: boolean; error?: string }>
   deleteCustomer: (id: number) => Promise<{ success: boolean; error?: string }>
 }
 
@@ -167,6 +173,27 @@ export function useCustomers(): UseCustomersReturn {
     }
   }
 
+  // Update customer
+  const updateCustomer = async (
+    id: number,
+    name: string,
+    phone?: string,
+    notes?: string
+  ): Promise<{ success: boolean; error?: string }> => {
+    try {
+      if (window.api?.customers?.update) {
+        await window.api.customers.update(id, name, phone, notes)
+      } else if (window.api?.updateCustomer) {
+        await window.api.updateCustomer(id, name, phone, notes)
+      }
+      await refreshData()
+      return { success: true }
+    } catch (err) {
+      const msg = (err as Error).message || 'فشل في تعديل بيانات العميل'
+      return { success: false, error: msg }
+    }
+  }
+
   // Delete customer
   const deleteCustomer = async (id: number): Promise<{ success: boolean; error?: string }> => {
     try {
@@ -222,6 +249,7 @@ export function useCustomers(): UseCustomersReturn {
     stats,
     refreshData,
     addCustomer,
+    updateCustomer,
     deleteCustomer
   }
 }

@@ -34,6 +34,14 @@ export interface NewTransactionInput {
   notes?: string
 }
 
+export interface UpdateTransactionInput {
+  type: TransactionType
+  amount: number
+  itemName?: string
+  date: string
+  notes?: string
+}
+
 export interface TodayStats {
   operationsCount: number
   totalDebt: number
@@ -73,6 +81,7 @@ export interface ShekakAPI {
   // Transaction Operations
   getCustomerTransactions: (customerId: number) => Promise<Transaction[]>
   addTransaction: (data: NewTransactionInput) => Promise<Transaction>
+  updateTransaction: (id: number, data: UpdateTransactionInput) => Promise<Transaction>
   deleteTransaction: (id: number) => Promise<boolean>
   getTodaySummary: () => Promise<TodayStats>
 
@@ -95,6 +104,7 @@ export interface ShekakAPI {
   transactions: {
     getByCustomer: (customerId: number) => Promise<Transaction[]>
     add: (data: NewTransactionInput) => Promise<Transaction>
+    update: (id: number, data: UpdateTransactionInput) => Promise<Transaction>
     delete: (id: number) => Promise<boolean>
     getTodaySummary: () => Promise<TodayStats>
   }

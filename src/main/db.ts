@@ -37,6 +37,14 @@ export interface NewTransactionInput {
   notes?: string
 }
 
+export interface UpdateTransactionInput {
+  type: TransactionType
+  amount: number
+  itemName?: string
+  date: string
+  notes?: string
+}
+
 let db: Database.Database | null = null
 
 export function getDbFilePath(): string {
@@ -70,7 +78,9 @@ export async function restoreDatabaseBackup(sourcePath: string): Promise<void> {
       .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='customers'")
       .get()
     if (!table) {
-      throw new Error('الملف المحدد لا يحتوي على جدول العملاء (customers). يرجى اختيار ملف نسخة احتياطية صالح لتطبيق دفتر الشكك.')
+      throw new Error(
+        'الملف المحدد لا يحتوي على جدول العملاء (customers). يرجى اختيار ملف نسخة احتياطية صالح لتطبيق دفتر الشكك.'
+      )
     }
   } catch (err) {
     throw new Error(`الملف المحدد غير صالح: ${(err as Error).message}`)
@@ -256,6 +266,34 @@ export function addTransaction(data: NewTransactionInput): Transaction {
   return created
 }
 
+export function getTransactionById(id: number): Transaction | undefined {
+  const database = getDatabase()
+  return database.prepare('SELECT * FROM transactions WHERE id = ?').get(id) as
+    Transaction | undefined
+}
+
+export function updateTransaction(id: number, data: UpdateTransactionInput): Transaction {
+  const database = getDatabase()
+  const stmt = database.prepare(`
+    UPDATE transactions
+    SET type = ?, amount = ?, item_name = ?, date = ?, notes = ?
+    WHERE id = ?
+  `)
+  stmt.run(
+    data.type,
+    data.amount,
+    data.itemName?.trim() || null,
+    data.date,
+    data.notes?.trim() || null,
+    id
+  )
+  const updated = getTransactionById(id)
+  if (!updated) {
+    throw new Error(`Transaction with id ${id} not found`)
+  }
+  return updated
+}
+
 export function deleteTransaction(id: number): boolean {
   const database = getDatabase()
   const stmt = database.prepare('DELETE FROM transactions WHERE id = ?')
@@ -315,4 +353,3 @@ export function getDatabaseStatus(): DatabaseStatus {
     .prepare("SELECT 1 as connected, datetime('now', 'localtime') as server_time")
     .get() as DatabaseStatus
 }
-

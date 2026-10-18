@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
-import type { NewTransactionInput } from './index.d'
+import type { NewTransactionInput, UpdateTransactionInput } from './index.d'
 
 // Custom APIs for renderer
 const api = {
@@ -20,6 +20,8 @@ const api = {
   getCustomerTransactions: (customerId: number) =>
     ipcRenderer.invoke('transactions:getByCustomer', customerId),
   addTransaction: (data: NewTransactionInput) => ipcRenderer.invoke('transactions:add', data),
+  updateTransaction: (id: number, data: UpdateTransactionInput) =>
+    ipcRenderer.invoke('transactions:update', id, data),
   deleteTransaction: (id: number) => ipcRenderer.invoke('transactions:delete', id),
   getTodaySummary: () => ipcRenderer.invoke('transactions:getTodaySummary'),
 
@@ -46,6 +48,8 @@ const api = {
     getByCustomer: (customerId: number) =>
       ipcRenderer.invoke('transactions:getByCustomer', customerId),
     add: (data: NewTransactionInput) => ipcRenderer.invoke('transactions:add', data),
+    update: (id: number, data: UpdateTransactionInput) =>
+      ipcRenderer.invoke('transactions:update', id, data),
     delete: (id: number) => ipcRenderer.invoke('transactions:delete', id),
     getTodaySummary: () => ipcRenderer.invoke('transactions:getTodaySummary')
   },
