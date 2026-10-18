@@ -303,3 +303,16 @@ export function getTodayStats(): TodayStats {
     netFlow: debt - payment
   }
 }
+
+export interface DatabaseStatus {
+  connected: number
+  server_time: string
+}
+
+export function getDatabaseStatus(): DatabaseStatus {
+  const database = getDatabase()
+  return database
+    .prepare("SELECT 1 as connected, datetime('now', 'localtime') as server_time")
+    .get() as DatabaseStatus
+}
+

@@ -4,7 +4,6 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import {
   initDatabase,
-  getDatabase,
   getCustomersWithBalance,
   addCustomer,
   updateCustomer,
@@ -13,6 +12,7 @@ import {
   addTransaction,
   deleteTransaction,
   getTodayStats,
+  getDatabaseStatus,
   createDatabaseBackup,
   restoreDatabaseBackup,
   type NewTransactionInput
@@ -78,8 +78,7 @@ app.whenReady().then(() => {
   // Database diagnostic status IPC
   ipcMain.handle('db:status', () => {
     try {
-      const db = getDatabase()
-      const result = db.prepare('SELECT 1 as connected, datetime("now") as server_time').get()
+      const result = getDatabaseStatus()
       return { success: true, data: result }
     } catch (err) {
       return { success: false, error: (err as Error).message }
