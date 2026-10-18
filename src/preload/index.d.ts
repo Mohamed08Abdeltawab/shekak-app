@@ -68,6 +68,36 @@ export interface BackupResult {
   error?: string
 }
 
+export interface DropboxSyncSettings {
+  autoSync: boolean
+  syncIntervalMinutes?: number
+}
+
+export interface DropboxStatus {
+  isConnected: boolean
+  accountName?: string | null
+  accountEmail?: string | null
+  accountId?: string | null
+  lastSyncTimestamp?: string | null
+  lastSyncStatus?: 'success' | 'failed' | null
+  lastSyncError?: string | null
+  settings: DropboxSyncSettings
+  isSyncing: boolean
+}
+
+export interface DropboxAuthResult {
+  success: boolean
+  accountName?: string | null
+  accountEmail?: string | null
+  error?: string
+}
+
+export interface DropboxSyncResult {
+  success: boolean
+  timestamp?: string
+  error?: string
+}
+
 export interface ShekakAPI {
   checkDbStatus: () => Promise<{ success: boolean; data?: unknown; error?: string }>
 
@@ -116,6 +146,13 @@ export interface ShekakAPI {
     pdf: (customerId: number) => Promise<ExportResult>
     print: (customerId: number) => Promise<PrintResult>
     csv: (data: any, defaultFilename?: string) => Promise<ExportResult>
+  }
+  dropbox: {
+    connect: () => Promise<DropboxAuthResult>
+    disconnect: () => Promise<boolean>
+    getStatus: () => Promise<DropboxStatus>
+    setSyncSettings: (settings: DropboxSyncSettings) => Promise<DropboxStatus>
+    syncNow: () => Promise<DropboxSyncResult>
   }
 }
 

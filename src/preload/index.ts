@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
-import type { NewTransactionInput, UpdateTransactionInput } from './index.d'
+import type { NewTransactionInput, UpdateTransactionInput, DropboxSyncSettings } from './index.d'
 
 // Custom APIs for renderer
 const api = {
@@ -62,6 +62,14 @@ const api = {
     print: (customerId: number) => ipcRenderer.invoke('export:print', customerId),
     csv: (data: any, defaultFilename?: string) =>
       ipcRenderer.invoke('export:csv', data, defaultFilename)
+  },
+  dropbox: {
+    connect: () => ipcRenderer.invoke('dropbox:connect'),
+    disconnect: () => ipcRenderer.invoke('dropbox:disconnect'),
+    getStatus: () => ipcRenderer.invoke('dropbox:getStatus'),
+    setSyncSettings: (settings: DropboxSyncSettings) =>
+      ipcRenderer.invoke('dropbox:setSyncSettings', settings),
+    syncNow: () => ipcRenderer.invoke('dropbox:syncNow')
   }
 }
 

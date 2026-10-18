@@ -53,3 +53,24 @@ export function formatPhone(phone: string | null | undefined): string {
   if (!phone || !phone.trim()) return '-'
   return phone.trim()
 }
+
+/**
+ * Format ISO or SQL date string into a friendly Arabic date and time
+ */
+export function formatDateTime(dateString: string | null | undefined): string {
+  if (!dateString) return '-'
+  try {
+    const date = new Date(dateString)
+    if (isNaN(date.getTime())) return dateString
+    return new Intl.DateTimeFormat('ar-EG', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    }).format(date)
+  } catch {
+    return dateString
+  }
+}
+

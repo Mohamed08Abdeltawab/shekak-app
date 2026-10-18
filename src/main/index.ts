@@ -20,6 +20,16 @@ import {
   type UpdateTransactionInput
 } from './db'
 import { exportCustomerLedgerToPdf, printCustomerLedger, exportDataToCsv } from './export'
+import {
+  initDropboxService,
+  connectDropbox,
+  disconnectDropbox,
+  getDropboxStatus,
+  setDropboxSyncSettings,
+  syncDatabaseToDropbox,
+  handleAppBeforeQuit,
+  type DropboxSyncSettings
+} from './dropboxService'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -63,6 +73,9 @@ function createWindow(): void {
 app.whenReady().then(() => {
   // Initialize the SQLite database on startup
   initDatabase()
+
+  // Initialize the Dropbox Cloud Backup & Synchronization service
+  initDropboxService()
 
   // Set app user model id for windows
   electronApp.setAppUserModelId('com.shekak.app')
@@ -226,6 +239,29 @@ app.whenReady().then(() => {
     return exportDataToCsv(mainWindow, data, defaultFilename)
   })
 
+  // ==========================================
+  // Dropbox Cloud Sync IPC Handlers
+  // ==========================================
+  ipcMain.handle('dropbox:connect', async () => {
+    return connectDropbox(mainWindow)
+  })
+
+  ipcMain.handle('dropbox:disconnect', async () => {
+    return disconnectDropbox()
+  })
+
+  ipcMain.handle('dropbox:getStatus', () => {
+    return getDropboxStatus()
+  })
+
+  ipcMain.handle('dropbox:setSyncSettings', (_event, settings: DropboxSyncSettings) => {
+    return setDropboxSyncSettings(settings)
+  })
+
+  ipcMain.handle('dropbox:syncNow', async () => {
+    return syncDatabaseToDropbox()
+  })
+
   createWindow()
 
   app.on('activate', function () {
@@ -233,6 +269,11 @@ app.whenReady().then(() => {
     // dock icon is clicked and there are no other windows open.
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
+})
+
+// Lifecycle hook: background backup sync on app close if auto-sync is enabled
+app.on('before-quit', (e) => {
+  handleAppBeforeQuit(e)
 })
 
 // Quit when all windows are closed, except on macOS. There, it's common

@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import {
   Dialog,
   DialogContent,
@@ -16,10 +16,18 @@ import {
   Loader2,
   HardDrive,
   Database,
-  CheckCircle2
+  CheckCircle2,
+  Cloud,
+  Unlink,
+  Clock,
+  User,
+  RefreshCw,
+  AlertCircle
 } from 'lucide-react'
 import { toast } from '@/lib/toast'
+import { formatDateTime } from '@/lib/utils'
 import type { DbStatus } from '../hooks/useCustomers'
+import type { DropboxStatus } from '../../../preload/index.d'
 
 interface SettingsBackupDialogProps {
   isOpen: boolean
@@ -34,11 +42,44 @@ export function SettingsBackupDialog({
   dbStatus,
   onDataRestored
 }: SettingsBackupDialogProps): React.JSX.Element {
+  // Local Backup & Restore state
   const [isBackingUp, setIsBackingUp] = useState(false)
   const [isRestoring, setIsRestoring] = useState(false)
   const [isConfirmingRestore, setIsConfirmingRestore] = useState(false)
 
-  // 1. Handle Backup Creation
+  // Dropbox Cloud Sync state
+  const [dropboxStatus, setDropboxStatus] = useState<DropboxStatus | null>(null)
+  const [isLoadingDropbox, setIsLoadingDropbox] = useState(false)
+  const [isConnectingDropbox, setIsConnectingDropbox] = useState(false)
+  const [isDisconnectingDropbox, setIsDisconnectingDropbox] = useState(false)
+  const [isConfirmingDisconnect, setIsConfirmingDisconnect] = useState(false)
+  const [isSyncingDropbox, setIsSyncingDropbox] = useState(false)
+
+  // Fetch Dropbox status whenever dialog opens
+  const fetchDropboxStatus = async (): Promise<void> => {
+    if (!window.api?.dropbox?.getStatus) return
+    setIsLoadingDropbox(true)
+    try {
+      const status = await window.api.dropbox.getStatus()
+      setDropboxStatus(status)
+    } catch (err) {
+      console.error('Failed to get Dropbox status:', err)
+    } finally {
+      setIsLoadingDropbox(false)
+    }
+  }
+
+  useEffect(() => {
+    if (isOpen) {
+      fetchDropboxStatus()
+      setIsConfirmingRestore(false)
+      setIsConfirmingDisconnect(false)
+    }
+  }, [isOpen])
+
+  // ==========================================
+  // Local Backup & Restore Handlers
+  // ==========================================
   const handleCreateBackup = async (): Promise<void> => {
     setIsBackingUp(true)
     try {
@@ -56,7 +97,6 @@ export function SettingsBackupDialog({
     }
   }
 
-  // 2. Handle Backup Restore
   const handleExecuteRestore = async (): Promise<void> => {
     setIsRestoring(true)
     try {
@@ -80,12 +120,111 @@ export function SettingsBackupDialog({
     }
   }
 
+  // ==========================================
+  // Dropbox Cloud Handlers
+  // ==========================================
+  const handleConnectDropbox = async (): Promise<void> => {
+    setIsConnectingDropbox(true)
+    try {
+      const res = await window.api.dropbox.connect()
+      if (res.success) {
+        toast.success(
+          res.accountName
+            ? `تم ربط حساب Dropbox بنجاح (${res.accountName})`
+            : 'تم ربط حساب Dropbox بنجاح',
+          'تم الربط بنجاح'
+        )
+        await fetchDropboxStatus()
+      } else if (res.error) {
+        toast.error(res.error, 'فشل ربط Dropbox')
+      }
+    } catch (err) {
+      console.error('Dropbox connect error:', err)
+      toast.error((err as Error).message || 'تعذر الاتصال بـ Dropbox', 'خطأ')
+    } finally {
+      setIsConnectingDropbox(false)
+    }
+  }
+
+  const handleDisconnectDropbox = async (): Promise<void> => {
+    setIsDisconnectingDropbox(true)
+    try {
+      await window.api.dropbox.disconnect()
+      setIsConfirmingDisconnect(false)
+      toast.success('تم إلغاء ربط الحساب وحذف بيانات الاعتماد المحلية', 'تم إلغاء الربط')
+      await fetchDropboxStatus()
+    } catch (err) {
+      console.error('Dropbox disconnect error:', err)
+      toast.error((err as Error).message || 'تعذر إلغاء الربط', 'خطأ')
+    } finally {
+      setIsDisconnectingDropbox(false)
+    }
+  }
+
+  const handleToggleAutoSync = async (enabled: boolean): Promise<void> => {
+    if (!dropboxStatus) return
+    try {
+      const updated = await window.api.dropbox.setSyncSettings({
+        autoSync: enabled,
+        syncIntervalMinutes: dropboxStatus.settings.syncIntervalMinutes || 30
+      })
+      setDropboxStatus(updated)
+      toast.success(
+        enabled
+          ? 'تم تفعيل المزامنة التلقائية الدورية وعند إغلاق البرنامج'
+          : 'تم تعطيل المزامنة التلقائية (الوضع اليدوي فقط)',
+        'تم حفظ الإعدادات'
+      )
+    } catch (err) {
+      console.error('Error toggling auto sync:', err)
+      toast.error('فشل حفظ إعدادات المزامنة', 'خطأ')
+    }
+  }
+
+  const handleChangeInterval = async (minutes: number): Promise<void> => {
+    if (!dropboxStatus) return
+    try {
+      const updated = await window.api.dropbox.setSyncSettings({
+        autoSync: dropboxStatus.settings.autoSync,
+        syncIntervalMinutes: minutes
+      })
+      setDropboxStatus(updated)
+      toast.success(`تم ضبط تكرار المزامنة كل ${minutes} دقيقة`, 'تم الحفظ')
+    } catch (err) {
+      console.error('Error updating sync interval:', err)
+      toast.error('فشل تحديث وقت التكرار', 'خطأ')
+    }
+  }
+
+  const handleSyncNow = async (): Promise<void> => {
+    setIsSyncingDropbox(true)
+    try {
+      const res = await window.api.dropbox.syncNow()
+      if (res.success) {
+        toast.success(
+          'تم إنشاء نسخة احتياطية آمنة ورفعها إلى Dropbox بنجاح',
+          'اكتملت المزامنة السحابية'
+        )
+      } else {
+        toast.error(res.error || 'تعذر إتمام المزامنة السحابية', 'فشل المزامنة')
+      }
+      await fetchDropboxStatus()
+    } catch (err) {
+      console.error('Sync now error:', err)
+      toast.error((err as Error).message || 'حدث خطأ أثناء المزامنة السحابية', 'خطأ')
+    } finally {
+      setIsSyncingDropbox(false)
+    }
+  }
+
   return (
     <Dialog
       open={isOpen}
-      onOpenChange={(open) => !isRestoring && !isBackingUp && !open && onClose()}
+      onOpenChange={(open) =>
+        !isRestoring && !isBackingUp && !isSyncingDropbox && !isConnectingDropbox && !open && onClose()
+      }
     >
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader className="border-b pb-4">
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-xl bg-primary/10 text-primary shrink-0">
@@ -96,14 +235,14 @@ export function SettingsBackupDialog({
                 الإعدادات والنسخ الاحتياطي
               </DialogTitle>
               <DialogDescription className="text-xs text-muted-foreground mt-0.5">
-                حماية وأمان بيانات المتجر، وإنشاء واسترجاع النسخ الاحتياطية بسهولة
+                حماية وأمان بيانات المتجر، والمزامنة السحابية عبر Dropbox وإنشاء النسخ المحلية
               </DialogDescription>
             </div>
           </div>
         </DialogHeader>
 
         <div className="space-y-4 py-2 text-foreground">
-          {/* Section 1: System Status */}
+          {/* Section 1: Local SQLite Status */}
           <div className="p-3.5 bg-muted/40 rounded-xl border border-border flex items-center justify-between">
             <div className="flex items-center gap-2.5">
               <Database className="h-4 w-4 text-primary" />
@@ -131,17 +270,287 @@ export function SettingsBackupDialog({
             )}
           </div>
 
-          {/* Section 2: Create Backup Card */}
+          {/* ========================================== */}
+          {/* Section 2: Dropbox Cloud Backup & Sync */}
+          {/* ========================================== */}
+          <div className="p-4 rounded-xl border border-border bg-card space-y-4 shadow-2xs">
+            {/* Header */}
+            <div className="flex items-center justify-between border-b pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-lg bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
+                  <Cloud className="h-5 w-5" />
+                </div>
+                <div>
+                  <h4 className="text-sm font-bold text-foreground">
+                    النسخ الاحتياطي السحابي (Dropbox)
+                  </h4>
+                  <p className="text-[11px] text-muted-foreground">
+                    مزامنة آمنة لقاعدة البيانات سحابياً للحماية من فقدان البيانات
+                  </p>
+                </div>
+              </div>
+
+              {isLoadingDropbox ? (
+                <Badge variant="outline" className="text-[11px] gap-1">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  <span>فحص الحالة...</span>
+                </Badge>
+              ) : dropboxStatus?.isConnected ? (
+                <Badge
+                  variant="secondary"
+                  className="bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 text-[11px] gap-1 font-semibold"
+                >
+                  <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                  <span>متصل بحساب Dropbox</span>
+                </Badge>
+              ) : (
+                <Badge variant="outline" className="text-[11px] text-muted-foreground">
+                  غير متصل
+                </Badge>
+              )}
+            </div>
+
+            {/* Content: Disconnected View */}
+            {!dropboxStatus?.isConnected ? (
+              <div className="space-y-3.5 py-1">
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  قم بربط حسابك الشخصي على Dropbox لتفعيل الحفظ الاحتياطي السحابي التلقائي. سيتم رفع
+                  نسخة مشفرة وآمنة من قاعدة البيانات تلقائياً لحمايتها في حال حدوث أي عطل بجهاز
+                  الكمبيوتر.
+                </p>
+
+                <div className="pt-1 flex items-center justify-between">
+                  <span className="text-[11px] text-muted-foreground flex items-center gap-1">
+                    <ShieldCheck className="h-3.5 w-3.5 text-blue-600" />
+                    <span>يتم حفظ مفاتيح الاعتماد وتشفيرها محلياً بأمان (PKCE)</span>
+                  </span>
+
+                  <Button
+                    type="button"
+                    onClick={handleConnectDropbox}
+                    disabled={isConnectingDropbox}
+                    className="gap-2 text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-xs"
+                  >
+                    {isConnectingDropbox ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>جاري تسجيل الدخول...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Cloud className="h-4 w-4 ml-1" />
+                        <span>ربط حساب Dropbox</span>
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              /* Content: Connected View */
+              <div className="space-y-4">
+                {/* Linked Account Details Row */}
+                <div className="p-3 bg-muted/30 rounded-lg border border-border/70 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="h-8 w-8 rounded-full bg-blue-100 dark:bg-blue-900/50 text-blue-600 dark:text-blue-300 flex items-center justify-center shrink-0">
+                      <User className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-foreground truncate">
+                        {dropboxStatus.accountName || 'مستخدم Dropbox'}
+                      </div>
+                      {dropboxStatus.accountEmail && (
+                        <div className="text-[11px] text-muted-foreground truncate" dir="ltr">
+                          {dropboxStatus.accountEmail}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {isConfirmingDisconnect ? (
+                    <div className="flex items-center gap-1.5 animate-in fade-in">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setIsConfirmingDisconnect(false)}
+                        disabled={isDisconnectingDropbox}
+                        className="h-7 px-2 text-[11px]"
+                      >
+                        إلغاء
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="sm"
+                        onClick={handleDisconnectDropbox}
+                        disabled={isDisconnectingDropbox}
+                        className="h-7 px-2 text-[11px] font-bold"
+                      >
+                        {isDisconnectingDropbox ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          'تأكيد إلغاء الربط'
+                        )}
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setIsConfirmingDisconnect(true)}
+                      className="h-7 px-2.5 text-xs text-rose-600 dark:text-rose-400 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 border-rose-200 dark:border-rose-900 gap-1.5"
+                    >
+                      <Unlink className="h-3.5 w-3.5" />
+                      <span>إلغاء الربط</span>
+                    </Button>
+                  )}
+                </div>
+
+                {/* Synchronization Modes */}
+                <div className="space-y-2">
+                  <span className="text-xs font-bold text-foreground block">وضع المزامنة:</span>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {/* Manual Mode Card */}
+                    <button
+                      type="button"
+                      onClick={() => handleToggleAutoSync(false)}
+                      className={`p-3 rounded-lg border text-right transition-all flex flex-col justify-between gap-1.5 ${
+                        !dropboxStatus.settings.autoSync
+                          ? 'border-blue-500 bg-blue-50/60 dark:bg-blue-950/40 ring-1 ring-blue-500/30'
+                          : 'border-border bg-card hover:bg-muted/30'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between w-full">
+                        <span className="text-xs font-bold text-foreground">يدوي فقط</span>
+                        <div
+                          className={`h-3.5 w-3.5 rounded-full border flex items-center justify-center ${
+                            !dropboxStatus.settings.autoSync
+                              ? 'border-blue-600 bg-blue-600'
+                              : 'border-muted-foreground/40'
+                          }`}
+                        >
+                          {!dropboxStatus.settings.autoSync && (
+                            <div className="h-1.5 w-1.5 rounded-full bg-white" />
+                          )}
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-muted-foreground leading-relaxed">
+                        يتم النسخ السحابي فقط عند الضغط على زر &quot;مزامنة الآن&quot;.
+                      </p>
+                    </button>
+
+                    {/* Automatic Mode Card */}
+                    <button
+                      type="button"
+                      onClick={() => handleToggleAutoSync(true)}
+                      className={`p-3 rounded-lg border text-right transition-all flex flex-col justify-between gap-1.5 ${
+                        dropboxStatus.settings.autoSync
+                          ? 'border-blue-500 bg-blue-50/60 dark:bg-blue-950/40 ring-1 ring-blue-500/30'
+                          : 'border-border bg-card hover:bg-muted/30'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between w-full">
+                        <span className="text-xs font-bold text-foreground">تلقائي (مستحسن)</span>
+                        <div
+                          className={`h-3.5 w-3.5 rounded-full border flex items-center justify-center ${
+                            dropboxStatus.settings.autoSync
+                              ? 'border-blue-600 bg-blue-600'
+                              : 'border-muted-foreground/40'
+                          }`}
+                        >
+                          {dropboxStatus.settings.autoSync && (
+                            <div className="h-1.5 w-1.5 rounded-full bg-white" />
+                          )}
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-muted-foreground leading-relaxed">
+                        مزامنة دورية في الخلفية تلقائياً وعند إغلاق التطبيق.
+                      </p>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Interval Frequency Options when Auto Sync is on */}
+                {dropboxStatus.settings.autoSync && (
+                  <div className="p-2.5 bg-muted/30 rounded-lg border border-border/60 flex items-center justify-between text-xs">
+                    <span className="text-muted-foreground text-[11px]">تكرار المزامنة أثناء تشغيل البرنامج:</span>
+                    <div className="flex items-center gap-1.5">
+                      {[15, 30, 60].map((mins) => (
+                        <button
+                          key={mins}
+                          type="button"
+                          onClick={() => handleChangeInterval(mins)}
+                          className={`px-2 py-0.5 rounded text-[11px] font-medium border transition-colors ${
+                            dropboxStatus.settings.syncIntervalMinutes === mins
+                              ? 'bg-blue-600 text-white border-blue-600'
+                              : 'bg-background hover:bg-muted text-foreground border-border'
+                          }`}
+                        >
+                          كل {mins} دقيقة
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Last Sync Info & Error Warning */}
+                <div className="pt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t pt-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <Clock className="h-3.5 w-3.5 text-muted-foreground" />
+                      <span>آخر مزامنة ناجحة:</span>
+                      <strong className="text-foreground font-semibold">
+                        {dropboxStatus.lastSyncTimestamp
+                          ? formatDateTime(dropboxStatus.lastSyncTimestamp)
+                          : 'لم تتم المزامنة بعد'}
+                      </strong>
+                    </div>
+
+                    {dropboxStatus.lastSyncStatus === 'failed' && dropboxStatus.lastSyncError && (
+                      <div className="flex items-center gap-1.5 text-[11px] text-rose-600 dark:text-rose-400">
+                        <AlertCircle className="h-3 w-3 shrink-0" />
+                        <span>فشل آخر محاولة: {dropboxStatus.lastSyncError}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <Button
+                    type="button"
+                    onClick={handleSyncNow}
+                    disabled={isSyncingDropbox}
+                    className="gap-2 text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-xs shrink-0"
+                  >
+                    {isSyncingDropbox ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>جاري المزامنة...</span>
+                      </>
+                    ) : (
+                      <>
+                        <RefreshCw className="h-3.5 w-3.5 ml-1" />
+                        <span>مزامنة الآن</span>
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* ========================================== */}
+          {/* Section 3: Create Local Backup Card */}
+          {/* ========================================== */}
           <div className="p-4 rounded-xl border border-border bg-card space-y-3 shadow-2xs">
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-lg bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 shrink-0">
                 <Download className="h-5 w-5" />
               </div>
               <div className="flex-1 min-w-0">
-                <h4 className="text-sm font-bold text-foreground">إنشاء نسخة احتياطية جديدة</h4>
+                <h4 className="text-sm font-bold text-foreground">إنشاء نسخة احتياطية محلية جديدة</h4>
                 <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
                   احفظ نسخة كاملة من سجل العملاء والمعاملات على فلاشة USB أو مجلد خارجي أو قرص تخزين
-                  سحابي لحماية بياناتك من تلف الجهاز أو الأعطال المفاجئة.
+                  لحماية بياناتك من تلف الجهاز أو الأعطال المفاجئة.
                 </p>
               </div>
             </div>
@@ -150,7 +559,7 @@ export function SettingsBackupDialog({
               <Button
                 type="button"
                 onClick={handleCreateBackup}
-                disabled={isBackingUp || isRestoring}
+                disabled={isBackingUp || isRestoring || isSyncingDropbox}
                 className="gap-2 text-xs font-semibold"
               >
                 {isBackingUp ? (
@@ -168,7 +577,9 @@ export function SettingsBackupDialog({
             </div>
           </div>
 
-          {/* Section 3: Restore Backup Card */}
+          {/* ========================================== */}
+          {/* Section 4: Restore Backup Card */}
+          {/* ========================================== */}
           <div className="p-4 rounded-xl border border-border bg-card space-y-3 shadow-2xs">
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-lg bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 shrink-0">
@@ -242,7 +653,7 @@ export function SettingsBackupDialog({
                   type="button"
                   variant="outline"
                   onClick={() => setIsConfirmingRestore(true)}
-                  disabled={isBackingUp || isRestoring}
+                  disabled={isBackingUp || isRestoring || isSyncingDropbox}
                   className="gap-2 text-xs font-semibold text-rose-600 dark:text-rose-400 border-rose-300 dark:border-rose-800 hover:bg-rose-50 dark:hover:bg-rose-950/30"
                 >
                   <Upload className="h-4 w-4 ml-1" />
