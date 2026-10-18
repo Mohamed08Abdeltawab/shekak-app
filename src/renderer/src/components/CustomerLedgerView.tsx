@@ -794,6 +794,7 @@ export function CustomerLedgerView({
       {/* Modal 2: Add Payment Dialog */}
       <AddPaymentDialog
         customer={customer}
+        currentBalance={liveBalance}
         isOpen={isAddPaymentOpen}
         onOpenChange={setIsAddPaymentOpen}
         onSuccess={handleTransactionSuccess}
