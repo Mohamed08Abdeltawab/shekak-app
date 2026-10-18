@@ -10,6 +10,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ArrowDownLeft, Banknote, Loader2, AlertCircle } from 'lucide-react'
+import { toast } from '@/lib/toast'
 import type { CustomerWithBalance, NewTransactionInput } from '../../../preload/index.d'
 import { getTodayDateString } from '../lib/utils'
 
@@ -100,10 +101,16 @@ export function AddPaymentDialog({
       }
 
       handleOpenChange(false)
+      toast.success(
+        `تم تسجيل سداد دفعة بمبلغ ${parsedAmount.toLocaleString('en-US')} ج.م من ${customer.name}`,
+        'تم تسجيل السداد'
+      )
       onSuccess()
     } catch (err) {
       console.error('Failed to add payment transaction:', err)
-      setErrorMessage((err as Error).message || 'حدث خطأ أثناء تسجيل السداد.')
+      const msg = (err as Error).message || 'حدث خطأ أثناء تسجيل السداد.'
+      toast.error(msg)
+      setErrorMessage(msg)
     } finally {
       setIsSubmitting(false)
     }

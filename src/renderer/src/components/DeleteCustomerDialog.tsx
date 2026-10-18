@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { AlertTriangle, Loader2 } from 'lucide-react'
+import { toast } from '@/lib/toast'
 import type { CustomerWithBalance } from '../../../preload/index.d'
 import { formatCurrency } from '../lib/utils'
 
@@ -36,12 +37,17 @@ export function DeleteCustomerDialog({
     try {
       const res = await onConfirmDelete(customer.id)
       if (res.success) {
+        toast.success(`تم حذف العميل "${customer.name}" وكافة سجلاته بنجاح`, 'تم الحذف')
         onClose()
       } else {
-        setError(res.error || 'تعذر حذف العميل')
+        const msg = res.error || 'تعذر حذف العميل'
+        toast.error(msg)
+        setError(msg)
       }
     } catch (err) {
-      setError((err as Error).message || 'حدث خطأ غير متوقع')
+      const msg = (err as Error).message || 'حدث خطأ غير متوقع'
+      toast.error(msg)
+      setError(msg)
     } finally {
       setIsDeleting(false)
     }

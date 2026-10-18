@@ -6,9 +6,14 @@ import { CustomerTable } from './components/CustomerTable'
 import { AddCustomerDialog } from './components/AddCustomerDialog'
 import { DeleteCustomerDialog } from './components/DeleteCustomerDialog'
 import { CustomerLedgerView } from './components/CustomerLedgerView'
+import { SettingsBackupDialog } from './components/SettingsBackupDialog'
+import { Toaster } from './components/ui/toaster'
+import { Button } from './components/ui/button'
 import { useCustomers } from './hooks/useCustomers'
 import type { CustomerWithBalance } from '../../preload/index.d'
-import { Users } from 'lucide-react'
+import { Users, FileSpreadsheet, Loader2 } from 'lucide-react'
+import { toast } from './lib/toast'
+import { formatDate } from './lib/utils'
 
 export function App(): React.JSX.Element {
   const {
@@ -30,6 +35,8 @@ export function App(): React.JSX.Element {
   // Selected customer for dedicated ledger view
   const [selectedCustomerId, setSelectedCustomerId] = useState<number | null>(null)
   const [customerToDelete, setCustomerToDelete] = useState<CustomerWithBalance | null>(null)
+  const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false)
+  const [isExportingAllCustomers, setIsExportingAllCustomers] = useState<boolean>(false)
 
   // Keep active customer data synchronized with the customer list
   const activeCustomer = selectedCustomerId
@@ -40,10 +47,56 @@ export function App(): React.JSX.Element {
     setSelectedCustomerId(null)
   }
 
+  // Export all customers to CSV / Excel
+  const handleExportCustomersCsv = async (): Promise<void> => {
+    if (customers.length === 0) return
+    setIsExportingAllCustomers(true)
+    try {
+      const today = new Date().toISOString().split('T')[0]
+      const defaultFilename = `عملاء_دفتر_الشكك_${today}.csv`
+      const headers = [
+        'معرف العميل',
+        'اسم العميل',
+        'رقم الهاتف',
+        'الرصيد المتبقي (ج.م)',
+        'حالة الحساب',
+        'ملاحظات',
+        'تاريخ التسجيل'
+      ]
+      const rows = customers.map((c) => [
+        c.id,
+        c.name,
+        c.phone || '',
+        c.total_debt,
+        c.total_debt > 0 ? 'عليه حساب (مدين)' : c.total_debt === 0 ? 'خالص' : 'له رصيد دائن',
+        c.notes || '',
+        formatDate(c.created_at)
+      ])
+
+      const res = await window.api.exportToCSV({ defaultFilename, headers, rows })
+      if (res.success && res.filePath) {
+        toast.success('تم تصدير سجل العملاء إلى ملف Excel بنجاح', 'تم التصدير')
+      } else if (!res.canceled && res.error) {
+        toast.error(res.error, 'خطأ في التصدير')
+      }
+    } catch (err) {
+      console.error('Export error:', err)
+      toast.error((err as Error).message || 'فشل تصدير ملف العملاء', 'خطأ')
+    } finally {
+      setIsExportingAllCustomers(false)
+    }
+  }
+
   return (
     <div className="min-h-screen bg-slate-50/60 dark:bg-slate-950 text-foreground flex flex-col antialiased">
       {/* Top Application Header */}
-      <Header dbStatus={dbStatus} dbError={dbError} isLoading={isLoading} onRefresh={refreshData} />
+      <Header
+        dbStatus={dbStatus}
+        dbError={dbError}
+        isLoading={isLoading}
+        onRefresh={refreshData}
+        onOpenSettings={() => setIsSettingsOpen(true)}
+      />
 
       {/* Main Container Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
@@ -80,8 +133,27 @@ export function App(): React.JSX.Element {
                   </div>
                 </div>
 
-                {/* Add Customer Modal Trigger */}
-                <AddCustomerDialog onAddCustomer={addCustomer} />
+                {/* Directory Action Buttons: Export & Add */}
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleExportCustomersCsv}
+                    disabled={customers.length === 0 || isExportingAllCustomers}
+                    className="h-10 px-3.5 text-xs font-bold gap-1.5 border-border shadow-2xs hover:bg-accent text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900"
+                    title="تصدير بيانات جميع العملاء إلى ملف Excel"
+                  >
+                    {isExportingAllCustomers ? (
+                      <Loader2 className="h-4 w-4 ml-1 animate-spin" />
+                    ) : (
+                      <FileSpreadsheet className="h-4 w-4 ml-1 text-emerald-600 dark:text-emerald-400" />
+                    )}
+                    <span>تصدير كل العملاء (Excel)</span>
+                  </Button>
+
+                  {/* Add Customer Modal Trigger */}
+                  <AddCustomerDialog onAddCustomer={addCustomer} />
+                </div>
               </div>
 
               {/* Search & Filter Bar */}
@@ -115,6 +187,17 @@ export function App(): React.JSX.Element {
         onClose={() => setCustomerToDelete(null)}
         onConfirmDelete={deleteCustomer}
       />
+
+      {/* Settings & Backup Modal (Phase 4.2) */}
+      <SettingsBackupDialog
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        dbStatus={dbStatus}
+        onDataRestored={refreshData}
+      />
+
+      {/* Floating Toast Notification Center (Phase 4.3) */}
+      <Toaster />
     </div>
   )
 }

@@ -10,6 +10,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { AlertTriangle, Loader2, ArrowUpRight, ArrowDownLeft, Calendar } from 'lucide-react'
+import { toast } from '@/lib/toast'
 import type { Transaction } from '../../../preload/index.d'
 import { formatCurrency, formatDate } from '../lib/utils'
 
@@ -36,10 +37,13 @@ export function DeleteTransactionDialog({
     setError(null)
     try {
       await onConfirmDelete(transaction.id)
+      toast.success('تم حذف المعاملة وتحديث الرصيد بنجاح', 'تم الحذف')
       onClose()
     } catch (err) {
       console.error('Error deleting transaction:', err)
-      setError((err as Error).message || 'تعذر حذف المعاملة')
+      const msg = (err as Error).message || 'تعذر حذف المعاملة'
+      toast.error(msg)
+      setError(msg)
     } finally {
       setIsDeleting(false)
     }

@@ -10,6 +10,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ArrowUpRight, PlusCircle, Loader2, AlertCircle } from 'lucide-react'
+import { toast } from '@/lib/toast'
 import type { CustomerWithBalance, NewTransactionInput } from '../../../preload/index.d'
 import { getTodayDateString } from '../lib/utils'
 
@@ -106,10 +107,16 @@ export function AddDebtDialog({
       }
 
       handleOpenChange(false)
+      toast.success(
+        `تم تسجيل دين بقيمة ${parsedAmount.toLocaleString('en-US')} ج.م على ${customer.name}`,
+        'تم تسجيل الدين'
+      )
       onSuccess()
     } catch (err) {
       console.error('Failed to add debt transaction:', err)
-      setErrorMessage((err as Error).message || 'حدث خطأ أثناء تسجيل الدين.')
+      const msg = (err as Error).message || 'حدث خطأ أثناء تسجيل الدين.'
+      toast.error(msg)
+      setErrorMessage(msg)
     } finally {
       setIsSubmitting(false)
     }

@@ -41,6 +41,25 @@ export interface TodayStats {
   netFlow: number
 }
 
+export interface ExportResult {
+  success: boolean
+  canceled?: boolean
+  filePath?: string
+  error?: string
+}
+
+export interface PrintResult {
+  success: boolean
+  error?: string
+}
+
+export interface BackupResult {
+  success: boolean
+  canceled?: boolean
+  filePath?: string
+  error?: string
+}
+
 export interface ShekakAPI {
   checkDbStatus: () => Promise<{ success: boolean; data?: unknown; error?: string }>
 
@@ -57,6 +76,15 @@ export interface ShekakAPI {
   deleteTransaction: (id: number) => Promise<boolean>
   getTodaySummary: () => Promise<TodayStats>
 
+  // Backup & Restore Operations (Phase 4.2)
+  createBackup: () => Promise<BackupResult>
+  restoreBackup: () => Promise<BackupResult>
+
+  // Print & Export Operations (Phase 4.1)
+  exportLedgerPDF: (customerId: number) => Promise<ExportResult>
+  printLedger: (customerId: number) => Promise<PrintResult>
+  exportToCSV: (data: any, defaultFilename?: string) => Promise<ExportResult>
+
   // Nested namespace helpers
   customers: {
     getAll: () => Promise<CustomerWithBalance[]>
@@ -69,6 +97,15 @@ export interface ShekakAPI {
     add: (data: NewTransactionInput) => Promise<Transaction>
     delete: (id: number) => Promise<boolean>
     getTodaySummary: () => Promise<TodayStats>
+  }
+  backup: {
+    create: () => Promise<BackupResult>
+    restore: () => Promise<BackupResult>
+  }
+  export: {
+    pdf: (customerId: number) => Promise<ExportResult>
+    print: (customerId: number) => Promise<PrintResult>
+    csv: (data: any, defaultFilename?: string) => Promise<ExportResult>
   }
 }
 

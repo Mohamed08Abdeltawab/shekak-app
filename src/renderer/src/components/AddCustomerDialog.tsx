@@ -10,6 +10,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { UserPlus, Loader2, AlertCircle } from 'lucide-react'
+import { toast } from '@/lib/toast'
 
 interface AddCustomerDialogProps {
   onAddCustomer: (
@@ -64,12 +65,16 @@ export function AddCustomerDialog({ onAddCustomer }: AddCustomerDialogProps): Re
       )
 
       if (result.success) {
+        toast.success(`تمت إضافة العميل "${trimmedName}" بنجاح`, 'تمت الإضافة')
         handleOpenChange(false)
       } else {
+        toast.error(result.error || 'حدث خطأ أثناء إضافة العميل.')
         setErrorMessage(result.error || 'حدث خطأ أثناء إضافة العميل.')
       }
     } catch (err) {
-      setErrorMessage((err as Error).message || 'حدث خطأ غير متوقع.')
+      const msg = (err as Error).message || 'حدث خطأ غير متوقع.'
+      toast.error(msg)
+      setErrorMessage(msg)
     } finally {
       setIsSubmitting(false)
     }

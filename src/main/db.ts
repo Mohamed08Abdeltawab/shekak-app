@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3'
 import { app } from 'electron'
 import { join } from 'path'
+import fs from 'fs'
 
 export interface Customer {
   id: number
@@ -38,9 +39,76 @@ export interface NewTransactionInput {
 
 let db: Database.Database | null = null
 
+export function getDbFilePath(): string {
+  return join(app.getPath('userData'), 'shekak.db')
+}
+
+export function closeDatabase(): void {
+  if (db) {
+    try {
+      db.close()
+    } catch (e) {
+      console.error('Error closing database:', e)
+    } finally {
+      db = null
+    }
+  }
+}
+
+export async function createDatabaseBackup(destinationPath: string): Promise<void> {
+  const database = getDatabase()
+  database.pragma('wal_checkpoint(TRUNCATE)')
+  await database.backup(destinationPath)
+}
+
+export async function restoreDatabaseBackup(sourcePath: string): Promise<void> {
+  // 1. Verify that sourcePath is a valid SQLite DB and contains our schema
+  let testDb: Database.Database | null = null
+  try {
+    testDb = new Database(sourcePath, { readonly: true })
+    const table = testDb
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='customers'")
+      .get()
+    if (!table) {
+      throw new Error('الملف المحدد لا يحتوي على جدول العملاء (customers). يرجى اختيار ملف نسخة احتياطية صالح لتطبيق دفتر الشكك.')
+    }
+  } catch (err) {
+    throw new Error(`الملف المحدد غير صالح: ${(err as Error).message}`)
+  } finally {
+    if (testDb) {
+      testDb.close()
+    }
+  }
+
+  // 2. Safely close current database
+  closeDatabase()
+
+  // 3. Clean up existing WAL and SHM files
+  const dbPath = getDbFilePath()
+  const walPath = `${dbPath}-wal`
+  const shmPath = `${dbPath}-shm`
+
+  if (fs.existsSync(walPath)) {
+    try {
+      fs.unlinkSync(walPath)
+    } catch {}
+  }
+  if (fs.existsSync(shmPath)) {
+    try {
+      fs.unlinkSync(shmPath)
+    } catch {}
+  }
+
+  // 4. Overwrite main DB file
+  fs.copyFileSync(sourcePath, dbPath)
+
+  // 5. Reinitialize DB connection
+  initDatabase()
+}
+
 export function getDatabase(): Database.Database {
   if (!db) {
-    const dbPath = join(app.getPath('userData'), 'shekak.db')
+    const dbPath = getDbFilePath()
     db = new Database(dbPath)
 
     // Enable WAL mode and foreign keys

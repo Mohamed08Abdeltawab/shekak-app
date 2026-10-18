@@ -1,7 +1,7 @@
 import React from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Store, CheckCircle2, AlertCircle, Database, RefreshCw } from 'lucide-react'
+import { Store, CheckCircle2, AlertCircle, Database, RefreshCw, ShieldCheck } from 'lucide-react'
 import type { DbStatus } from '../hooks/useCustomers'
 
 interface HeaderProps {
@@ -9,13 +9,15 @@ interface HeaderProps {
   dbError: string | null
   isLoading: boolean
   onRefresh: () => void
+  onOpenSettings?: () => void
 }
 
 export function Header({
   dbStatus,
   dbError,
   isLoading,
-  onRefresh
+  onRefresh,
+  onOpenSettings
 }: HeaderProps): React.JSX.Element {
   return (
     <header className="w-full bg-card border-b border-border shadow-xs sticky top-0 z-20 backdrop-blur-md bg-card/95">
@@ -38,8 +40,21 @@ export function Header({
           </div>
         </div>
 
-        {/* Database Status & Refresh */}
+        {/* Database Status, Settings & Refresh */}
         <div className="flex items-center gap-2.5">
+          {onOpenSettings && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onOpenSettings}
+              className="h-8 px-2.5 text-xs font-bold gap-1.5 border-border shadow-2xs hover:bg-accent"
+              title="الإعدادات والنسخ الاحتياطي"
+            >
+              <ShieldCheck className="h-3.5 w-3.5 text-primary" />
+              <span>الإعدادات والنسخ الاحتياطي</span>
+            </Button>
+          )}
+
           <Button
             variant="ghost"
             size="sm"

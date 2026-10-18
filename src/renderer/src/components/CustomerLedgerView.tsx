@@ -28,10 +28,14 @@ import {
   Loader2,
   Copy,
   Check,
-  RefreshCw
+  RefreshCw,
+  Printer,
+  FileText,
+  FileSpreadsheet
 } from 'lucide-react'
 import type { CustomerWithBalance, Transaction } from '../../../preload/index.d'
 import { formatCurrency, formatDate, formatPhone } from '../lib/utils'
+import { toast } from '@/lib/toast'
 import { AddDebtDialog } from './AddDebtDialog'
 import { AddPaymentDialog } from './AddPaymentDialog'
 import { DeleteTransactionDialog } from './DeleteTransactionDialog'
@@ -52,11 +56,14 @@ export function CustomerLedgerView({
   const [searchQuery, setSearchQuery] = useState<string>('')
   const [typeFilter, setTypeFilter] = useState<'all' | 'debt' | 'payment'>('all')
 
-  // Modals state
+  // Modals and action states
   const [isAddDebtOpen, setIsAddDebtOpen] = useState<boolean>(false)
   const [isAddPaymentOpen, setIsAddPaymentOpen] = useState<boolean>(false)
   const [txToDelete, setTxToDelete] = useState<Transaction | null>(null)
   const [copiedPhone, setCopiedPhone] = useState<boolean>(false)
+  const [isPrinting, setIsPrinting] = useState<boolean>(false)
+  const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false)
+  const [isExportingCsv, setIsExportingCsv] = useState<boolean>(false)
 
   // Fetch transactions for this customer
   const loadTransactions = useCallback(async () => {
@@ -149,6 +156,73 @@ export function CustomerLedgerView({
     setTimeout(() => setCopiedPhone(false), 2000)
   }
 
+  // Print ledger
+  const handlePrintLedger = async (): Promise<void> => {
+    setIsPrinting(true)
+    try {
+      const res = await window.api.printLedger(customer.id)
+      if (res.success) {
+        toast.success('تم إرسال أمر الطباعة بنجاح', 'طباعة كشف الحساب')
+      } else if (res.error) {
+        toast.error(res.error, 'خطأ في الطباعة')
+      }
+    } catch (err) {
+      console.error('Print error:', err)
+      toast.error((err as Error).message || 'حدث خطأ أثناء الطباعة', 'خطأ')
+    } finally {
+      setIsPrinting(false)
+    }
+  }
+
+  // Export PDF
+  const handleExportPdf = async (): Promise<void> => {
+    setIsExportingPdf(true)
+    try {
+      const res = await window.api.exportLedgerPDF(customer.id)
+      if (res.success && res.filePath) {
+        toast.success(`تم حفظ كشف الحساب بصيغة PDF بنجاح`, 'تم تصدير PDF')
+      } else if (!res.canceled && res.error) {
+        toast.error(res.error, 'خطأ في تصدير PDF')
+      }
+    } catch (err) {
+      console.error('Export PDF error:', err)
+      toast.error((err as Error).message || 'حدث خطأ أثناء تصدير PDF', 'خطأ')
+    } finally {
+      setIsExportingPdf(false)
+    }
+  }
+
+  // Export CSV / Excel
+  const handleExportCsv = async (): Promise<void> => {
+    setIsExportingCsv(true)
+    try {
+      const today = new Date().toISOString().split('T')[0]
+      const cleanCustomerName = customer.name.replace(/[/\\?%*:|"<>]/g, '_')
+      const defaultFilename = `كشف_حساب_${cleanCustomerName}_${today}.csv`
+      const headers = ['م', 'التاريخ', 'نوع الحركة', 'البيان / الصنف', 'المبلغ (ج.م)', 'ملاحظات']
+      const rows = transactions.map((tx, idx) => [
+        idx + 1,
+        tx.date,
+        tx.type === 'debt' ? 'سحب بضاعة (دين)' : 'سداد دفعة',
+        tx.item_name || (tx.type === 'debt' ? 'سحب بضاعة' : 'سداد نقدي'),
+        tx.amount,
+        tx.notes || ''
+      ])
+
+      const res = await window.api.exportToCSV({ defaultFilename, headers, rows })
+      if (res.success && res.filePath) {
+        toast.success('تم تصدير كشف الحساب إلى Excel بنجاح', 'تم تصدير CSV')
+      } else if (!res.canceled && res.error) {
+        toast.error(res.error, 'خطأ في التصدير')
+      }
+    } catch (err) {
+      console.error('Export CSV error:', err)
+      toast.error((err as Error).message || 'حدث خطأ أثناء تصدير CSV', 'خطأ')
+    } finally {
+      setIsExportingCsv(false)
+    }
+  }
+
   // Filter transactions by search and type
   const filteredTransactions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -192,7 +266,58 @@ export function CustomerLedgerView({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Print Button */}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handlePrintLedger}
+            disabled={isPrinting || transactions.length === 0}
+            className="h-8 px-2.5 text-xs font-bold gap-1.5 border-border shadow-2xs hover:bg-accent"
+            title="طباعة كشف الحساب مباشرة"
+          >
+            {isPrinting ? (
+              <Loader2 className="h-3.5 w-3.5 ml-1 animate-spin" />
+            ) : (
+              <Printer className="h-3.5 w-3.5 ml-1 text-primary" />
+            )}
+            <span>طباعة كشف الحساب</span>
+          </Button>
+
+          {/* Export PDF Button */}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleExportPdf}
+            disabled={isExportingPdf || transactions.length === 0}
+            className="h-8 px-2.5 text-xs font-bold gap-1.5 border-border shadow-2xs hover:bg-accent text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-900"
+            title="تصدير كشف الحساب كملف PDF"
+          >
+            {isExportingPdf ? (
+              <Loader2 className="h-3.5 w-3.5 ml-1 animate-spin" />
+            ) : (
+              <FileText className="h-3.5 w-3.5 ml-1 text-rose-600 dark:text-rose-400" />
+            )}
+            <span>تصدير PDF</span>
+          </Button>
+
+          {/* Export CSV Button */}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleExportCsv}
+            disabled={isExportingCsv || transactions.length === 0}
+            className="h-8 px-2.5 text-xs font-bold gap-1.5 border-border shadow-2xs hover:bg-accent text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900"
+            title="تصدير كشف الحساب كملف CSV لفتحه ببرنامج Excel"
+          >
+            {isExportingCsv ? (
+              <Loader2 className="h-3.5 w-3.5 ml-1 animate-spin" />
+            ) : (
+              <FileSpreadsheet className="h-3.5 w-3.5 ml-1 text-emerald-600 dark:text-emerald-400" />
+            )}
+            <span>تصدير (CSV/Excel)</span>
+          </Button>
+
           <Button
             variant="ghost"
             size="sm"
@@ -202,7 +327,7 @@ export function CustomerLedgerView({
             title="تحديث كشف الحساب"
           >
             <RefreshCw className={`h-3.5 w-3.5 ml-1.5 ${isLoading ? 'animate-spin' : ''}`} />
-            <span>تحديث السجل</span>
+            <span>تحديث</span>
           </Button>
         </div>
       </div>

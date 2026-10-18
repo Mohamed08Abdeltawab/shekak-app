@@ -23,6 +23,16 @@ const api = {
   deleteTransaction: (id: number) => ipcRenderer.invoke('transactions:delete', id),
   getTodaySummary: () => ipcRenderer.invoke('transactions:getTodaySummary'),
 
+  // Backup & Restore Operations (Phase 4.2)
+  createBackup: () => ipcRenderer.invoke('backup:create'),
+  restoreBackup: () => ipcRenderer.invoke('backup:restore'),
+
+  // Print & Export Operations (Phase 4.1)
+  exportLedgerPDF: (customerId: number) => ipcRenderer.invoke('export:pdf', customerId),
+  printLedger: (customerId: number) => ipcRenderer.invoke('export:print', customerId),
+  exportToCSV: (data: any, defaultFilename?: string) =>
+    ipcRenderer.invoke('export:csv', data, defaultFilename),
+
   // Namespace helpers
   customers: {
     getAll: () => ipcRenderer.invoke('customers:getAll'),
@@ -38,6 +48,16 @@ const api = {
     add: (data: NewTransactionInput) => ipcRenderer.invoke('transactions:add', data),
     delete: (id: number) => ipcRenderer.invoke('transactions:delete', id),
     getTodaySummary: () => ipcRenderer.invoke('transactions:getTodaySummary')
+  },
+  backup: {
+    create: () => ipcRenderer.invoke('backup:create'),
+    restore: () => ipcRenderer.invoke('backup:restore')
+  },
+  export: {
+    pdf: (customerId: number) => ipcRenderer.invoke('export:pdf', customerId),
+    print: (customerId: number) => ipcRenderer.invoke('export:print', customerId),
+    csv: (data: any, defaultFilename?: string) =>
+      ipcRenderer.invoke('export:csv', data, defaultFilename)
   }
 }
 

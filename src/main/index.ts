@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
@@ -13,12 +13,17 @@ import {
   addTransaction,
   deleteTransaction,
   getTodayStats,
+  createDatabaseBackup,
+  restoreDatabaseBackup,
   type NewTransactionInput
 } from './db'
+import { exportCustomerLedgerToPdf, printCustomerLedger, exportDataToCsv } from './export'
+
+let mainWindow: BrowserWindow | null = null
 
 function createWindow(): void {
   // Create the browser window.
-  const mainWindow = new BrowserWindow({
+  const win = new BrowserWindow({
     width: 900,
     height: 670,
     show: false,
@@ -30,11 +35,13 @@ function createWindow(): void {
     }
   })
 
-  mainWindow.on('ready-to-show', () => {
-    mainWindow.show()
+  mainWindow = win
+
+  win.on('ready-to-show', () => {
+    win.show()
   })
 
-  mainWindow.webContents.setWindowOpenHandler((details) => {
+  win.webContents.setWindowOpenHandler((details) => {
     shell.openExternal(details.url)
     return { action: 'deny' }
   })
@@ -42,9 +49,9 @@ function createWindow(): void {
   // HMR for renderer base on electron-vite cli.
   // Load the remote URL for development or the local html file for production.
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
-    mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
+    win.loadURL(process.env['ELECTRON_RENDERER_URL'])
   } else {
-    mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+    win.loadFile(join(__dirname, '../renderer/index.html'))
   }
 }
 
@@ -138,6 +145,69 @@ app.whenReady().then(() => {
 
   ipcMain.handle('transactions:getTodaySummary', () => {
     return getTodayStats()
+  })
+
+  // ==========================================
+  // Backup & Restore IPC Handlers (Phase 4.2)
+  // ==========================================
+  ipcMain.handle('backup:create', async () => {
+    try {
+      const today = new Date().toISOString().split('T')[0]
+      const defaultName = `shekak_backup_${today}.db`
+      const win = mainWindow || BrowserWindow.getFocusedWindow()
+      const { canceled, filePath } = await dialog.showSaveDialog(win!, {
+        title: 'إنشاء نسخة احتياطية لقاعدة البيانات',
+        defaultPath: defaultName,
+        filters: [{ name: 'ملفات قاعدة بيانات SQLite (*.db)', extensions: ['db', 'sqlite'] }]
+      })
+
+      if (canceled || !filePath) {
+        return { success: false, canceled: true }
+      }
+
+      await createDatabaseBackup(filePath)
+      return { success: true, filePath }
+    } catch (err) {
+      console.error('Backup creation failed:', err)
+      return { success: false, error: (err as Error).message || 'فشل في إنشاء النسخة الاحتياطية' }
+    }
+  })
+
+  ipcMain.handle('backup:restore', async () => {
+    try {
+      const win = mainWindow || BrowserWindow.getFocusedWindow()
+      const { canceled, filePaths } = await dialog.showOpenDialog(win!, {
+        title: 'استعادة نسخة احتياطية لقاعدة البيانات',
+        properties: ['openFile'],
+        filters: [{ name: 'ملفات قاعدة بيانات SQLite (*.db)', extensions: ['db', 'sqlite'] }]
+      })
+
+      if (canceled || !filePaths || filePaths.length === 0) {
+        return { success: false, canceled: true }
+      }
+
+      const selectedFile = filePaths[0]
+      await restoreDatabaseBackup(selectedFile)
+      return { success: true, filePath: selectedFile }
+    } catch (err) {
+      console.error('Backup restore failed:', err)
+      return { success: false, error: (err as Error).message || 'فشل في استعادة النسخة الاحتياطية' }
+    }
+  })
+
+  // ==========================================
+  // Print & Export IPC Handlers (Phase 4.1)
+  // ==========================================
+  ipcMain.handle('export:pdf', async (_event, customerId: number) => {
+    return exportCustomerLedgerToPdf(mainWindow, customerId)
+  })
+
+  ipcMain.handle('export:print', async (_event, customerId: number) => {
+    return printCustomerLedger(mainWindow, customerId)
+  })
+
+  ipcMain.handle('export:csv', async (_event, data: any, defaultFilename?: string) => {
+    return exportDataToCsv(mainWindow, data, defaultFilename)
   })
 
   createWindow()
