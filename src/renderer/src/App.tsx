@@ -8,6 +8,7 @@ import { EditCustomerDialog } from './components/EditCustomerDialog'
 import { DeleteCustomerDialog } from './components/DeleteCustomerDialog'
 import { CustomerLedgerView } from './components/CustomerLedgerView'
 import { SettingsBackupDialog } from './components/SettingsBackupDialog'
+import { WhatsAppReminderDialog } from './components/WhatsAppReminderDialog'
 import { Toaster } from './components/ui/toaster'
 import { Button } from './components/ui/button'
 import { useCustomers } from './hooks/useCustomers'
@@ -38,6 +39,7 @@ export function App(): React.JSX.Element {
   const [selectedCustomerId, setSelectedCustomerId] = useState<number | null>(null)
   const [customerToEdit, setCustomerToEdit] = useState<CustomerWithBalance | null>(null)
   const [customerToDelete, setCustomerToDelete] = useState<CustomerWithBalance | null>(null)
+  const [customerForWhatsAppReminder, setCustomerForWhatsAppReminder] = useState<CustomerWithBalance | null>(null)
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false)
   const [isExportingAllCustomers, setIsExportingAllCustomers] = useState<boolean>(false)
 
@@ -186,6 +188,7 @@ export function App(): React.JSX.Element {
                 isLoading={isLoading}
                 searchQuery={searchQuery}
                 onOpenStatement={(customer) => setSelectedCustomerId(customer.id)}
+                onOpenWhatsAppReminder={(customer) => setCustomerForWhatsAppReminder(customer)}
                 onRequestEdit={(customer) => setCustomerToEdit(customer)}
                 onRequestDelete={(customer) => setCustomerToDelete(customer)}
                 onClearSearch={() => setSearchQuery('')}
@@ -209,6 +212,14 @@ export function App(): React.JSX.Element {
         isOpen={!!customerToDelete}
         onClose={() => setCustomerToDelete(null)}
         onConfirmDelete={deleteCustomer}
+      />
+
+      {/* WhatsApp Debt Reminder Dialog (Triggered from directory table) */}
+      <WhatsAppReminderDialog
+        customer={customerForWhatsAppReminder}
+        currentBalance={customerForWhatsAppReminder?.total_debt || 0}
+        isOpen={!!customerForWhatsAppReminder}
+        onClose={() => setCustomerForWhatsAppReminder(null)}
       />
 
       {/* Settings & Backup Modal (Phase 4.2) */}

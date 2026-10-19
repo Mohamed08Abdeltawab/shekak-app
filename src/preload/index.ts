@@ -35,6 +35,9 @@ const api = {
   exportToCSV: (data: any, defaultFilename?: string) =>
     ipcRenderer.invoke('export:csv', data, defaultFilename),
 
+  // External Link Handling (e.g. WhatsApp, Browser)
+  openExternal: (url: string) => ipcRenderer.invoke('app:openExternal', url),
+
   // Namespace helpers
   customers: {
     getAll: () => ipcRenderer.invoke('customers:getAll'),

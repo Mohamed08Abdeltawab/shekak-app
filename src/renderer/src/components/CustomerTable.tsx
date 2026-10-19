@@ -20,6 +20,7 @@ import {
   UsersRound,
   Loader2
 } from 'lucide-react'
+import { WhatsAppIcon } from './icons/WhatsAppIcon'
 import type { CustomerWithBalance } from '../../../preload/index.d'
 import { formatCurrency, formatDate, formatPhone } from '../lib/utils'
 
@@ -28,6 +29,7 @@ interface CustomerTableProps {
   isLoading: boolean
   searchQuery: string
   onOpenStatement: (customer: CustomerWithBalance) => void
+  onOpenWhatsAppReminder?: (customer: CustomerWithBalance) => void
   onRequestEdit?: (customer: CustomerWithBalance) => void
   onRequestDelete: (customer: CustomerWithBalance) => void
   onClearSearch: () => void
@@ -39,6 +41,7 @@ export function CustomerTable({
   isLoading,
   searchQuery,
   onOpenStatement,
+  onOpenWhatsAppReminder,
   onRequestEdit,
   onRequestDelete,
   onClearSearch,
@@ -215,6 +218,30 @@ export function CustomerTable({
                       <ReceiptText className="h-3.5 w-3.5 ml-1" />
                       <span>كشف الحساب</span>
                     </Button>
+
+                    {onOpenWhatsAppReminder && (
+                      <span
+                        title={
+                          !customer.phone
+                            ? 'يرجى إضافة رقم هاتف للعميل أولاً'
+                            : !hasDebt
+                              ? 'لا توجد ديون مستحقة'
+                              : 'إرسال تذكير بالدين عبر واتساب'
+                        }
+                      >
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => onOpenWhatsAppReminder(customer)}
+                          disabled={!customer.phone || !hasDebt}
+                          className="h-8 w-8 p-0 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                          title="إرسال تذكير بالدين عبر واتساب"
+                        >
+                          <WhatsAppIcon className="h-4 w-4 fill-current" />
+                          <span className="sr-only">تذكير واتساب</span>
+                        </Button>
+                      </span>
+                    )}
 
                     {onRequestEdit && (
                       <Button

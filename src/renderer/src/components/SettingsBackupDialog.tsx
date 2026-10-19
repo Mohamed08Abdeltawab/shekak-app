@@ -8,6 +8,7 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
 import {
   ShieldCheck,
   Download,
@@ -23,10 +24,12 @@ import {
   User,
   RefreshCw,
   AlertCircle,
-  Sparkles
+  Sparkles,
+  Store
 } from 'lucide-react'
 import { toast } from '@/lib/toast'
 import { formatDateTime } from '@/lib/utils'
+import { getStoreName, setStoreName } from '../utils/whatsappUtils'
 import type { DbStatus } from '../hooks/useCustomers'
 import type { DropboxStatus, ConflictDetails } from '../../../preload/index.d'
 import { DropboxConflictDialog } from './DropboxConflictDialog'
@@ -65,6 +68,10 @@ export function SettingsBackupDialog({
   const [isConflictOpen, setIsConflictOpen] = useState(false)
   const [pendingConflict, setPendingConflict] = useState<ConflictDetails | null>(null)
 
+  // Store Name / WhatsApp Profile Settings
+  const [storeName, setStoreNameState] = useState<string>('')
+  const [isStoreSaved, setIsStoreSaved] = useState<boolean>(false)
+
   // Fetch Dropbox status whenever dialog opens
   const fetchDropboxStatus = async (): Promise<void> => {
     if (!window.api?.dropbox?.getStatus) return
@@ -84,8 +91,17 @@ export function SettingsBackupDialog({
       fetchDropboxStatus()
       setIsConfirmingRestore(false)
       setIsConfirmingDisconnect(false)
+      setStoreNameState(getStoreName())
+      setIsStoreSaved(false)
     }
   }, [isOpen])
+
+  const handleStoreNameChange = (val: string): void => {
+    setStoreNameState(val)
+    setStoreName(val)
+    setIsStoreSaved(true)
+    setTimeout(() => setIsStoreSaved(false), 2000)
+  }
 
   // ==========================================
   // Local Backup & Restore Handlers
@@ -337,6 +353,36 @@ export function SettingsBackupDialog({
                 جاري الفحص...
               </Badge>
             )}
+          </div>
+
+          {/* Section: Store Name & WhatsApp Profile Settings */}
+          <div className="p-4 rounded-xl border border-border bg-card space-y-3 shadow-2xs">
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 shrink-0">
+                <Store className="h-5 w-5" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h4 className="text-sm font-bold text-foreground">بيانات المتجر (رسائل تذكير الواتساب)</h4>
+                <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
+                  اسم المحل أو النشاط التجاري الذي يظهر تلقائياً في رسائل تنبيه الديون عبر واتساب وفي كشوف الحسابات.
+                </p>
+                <div className="mt-2.5 flex items-center gap-2">
+                  <Input
+                    type="text"
+                    value={storeName}
+                    onChange={(e) => handleStoreNameChange(e.target.value)}
+                    placeholder="مثال: بقالة الأمانة / معرض النور"
+                    className="text-xs h-9 bg-background max-w-sm"
+                  />
+                  {isStoreSaved && (
+                    <span className="text-xs text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1 animate-in fade-in">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>تم الحفظ</span>
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
 
           {/* ========================================== */}

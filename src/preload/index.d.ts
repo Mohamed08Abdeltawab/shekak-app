@@ -171,6 +171,9 @@ export interface ShekakAPI {
   printLedger: (customerId: number) => Promise<PrintResult>
   exportToCSV: (data: any, defaultFilename?: string) => Promise<ExportResult>
 
+  // External Link Handling (e.g. WhatsApp, Browser)
+  openExternal: (url: string) => Promise<{ success: boolean; error?: string }>
+
   // Nested namespace helpers
   customers: {
     getAll: () => Promise<CustomerWithBalance[]>

@@ -103,6 +103,28 @@ app.whenReady().then(() => {
     }
   })
 
+  // Open external URL safely via OS default browser / native apps (e.g. WhatsApp)
+  ipcMain.handle('app:openExternal', async (_event, url: string) => {
+    try {
+      if (!url || typeof url !== 'string') {
+        throw new Error('رابط غير صالح')
+      }
+      const parsed = new URL(url)
+      if (
+        parsed.protocol !== 'https:' &&
+        parsed.protocol !== 'http:' &&
+        parsed.protocol !== 'mailto:'
+      ) {
+        throw new Error('نوع الرابط غير مسموح به لأسباب أمنية')
+      }
+      await shell.openExternal(url)
+      return { success: true }
+    } catch (err) {
+      console.error('Failed to open external URL:', err)
+      return { success: false, error: (err as Error).message }
+    }
+  })
+
   // ==========================================
   // Customers IPC Handlers
   // ==========================================

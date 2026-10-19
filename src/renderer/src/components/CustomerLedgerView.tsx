@@ -42,6 +42,8 @@ import { AddPaymentDialog } from './AddPaymentDialog'
 import { EditTransactionDialog } from './EditTransactionDialog'
 import { EditCustomerDialog } from './EditCustomerDialog'
 import { DeleteTransactionDialog } from './DeleteTransactionDialog'
+import { WhatsAppReminderDialog } from './WhatsAppReminderDialog'
+import { WhatsAppIcon } from './icons/WhatsAppIcon'
 
 interface CustomerLedgerViewProps {
   customer: CustomerWithBalance
@@ -69,6 +71,7 @@ export function CustomerLedgerView({
   const [isPrinting, setIsPrinting] = useState<boolean>(false)
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false)
   const [isExportingCsv, setIsExportingCsv] = useState<boolean>(false)
+  const [isWhatsAppOpen, setIsWhatsAppOpen] = useState<boolean>(false)
 
   // Fetch transactions for this customer
   const loadTransactions = useCallback(async () => {
@@ -334,6 +337,29 @@ export function CustomerLedgerView({
             <span>تصدير (CSV/Excel)</span>
           </Button>
 
+          {/* WhatsApp Debt Reminder Action Button */}
+          <span
+            title={
+              !customer.phone
+                ? 'يرجى إضافة رقم هاتف للعميل أولاً'
+                : liveBalance <= 0
+                  ? 'لا توجد ديون مستحقة على العميل'
+                  : 'إرسال تذكير بالدين عبر واتساب'
+            }
+            className="inline-block"
+          >
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsWhatsAppOpen(true)}
+              disabled={!customer.phone || liveBalance <= 0}
+              className="h-8 px-2.5 text-xs font-bold gap-1.5 border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 shadow-2xs"
+            >
+              <WhatsAppIcon className="h-3.5 w-3.5 ml-1 text-emerald-600 dark:text-emerald-400 fill-current" />
+              <span>إرسال تذكير عبر واتساب</span>
+            </Button>
+          </span>
+
           <Button
             variant="ghost"
             size="sm"
@@ -406,6 +432,28 @@ export function CustomerLedgerView({
                           <Copy className="h-3 w-3" />
                         )}
                       </button>
+
+                      {/* WhatsApp Quick Action Button */}
+                      <span
+                        title={
+                          liveBalance <= 0
+                            ? 'لا توجد ديون مستحقة على العميل'
+                            : 'إرسال تذكير بالدين عبر واتساب'
+                        }
+                        className="mr-1 inline-block"
+                      >
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setIsWhatsAppOpen(true)}
+                          disabled={liveBalance <= 0}
+                          className="h-6 px-2 text-[11px] font-bold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-100/60 dark:hover:bg-emerald-950/60 gap-1 border border-emerald-300/60 dark:border-emerald-800/60"
+                        >
+                          <WhatsAppIcon className="h-3 w-3 fill-current" />
+                          <span>واتساب</span>
+                        </Button>
+                      </span>
                     </div>
                   ) : (
                     <span className="text-muted-foreground/60 italic">لا يوجد رقم هاتف مسجل</span>
@@ -833,6 +881,14 @@ export function CustomerLedgerView({
         isOpen={!!txToDelete}
         onClose={() => setTxToDelete(null)}
         onConfirmDelete={handleDeleteConfirm}
+      />
+
+      {/* Modal 6: WhatsApp Debt Reminder Preview & Customize Dialog */}
+      <WhatsAppReminderDialog
+        customer={customer}
+        currentBalance={liveBalance}
+        isOpen={isWhatsAppOpen}
+        onClose={() => setIsWhatsAppOpen(false)}
       />
     </div>
   )
