@@ -9,6 +9,7 @@ import { DeleteCustomerDialog } from './components/DeleteCustomerDialog'
 import { CustomerLedgerView } from './components/CustomerLedgerView'
 import { SettingsBackupDialog } from './components/SettingsBackupDialog'
 import { WhatsAppReminderDialog } from './components/WhatsAppReminderDialog'
+import { AboutView } from './components/AboutView'
 import { Toaster } from './components/ui/toaster'
 import { Button } from './components/ui/button'
 import { useCustomers } from './hooks/useCustomers'
@@ -37,6 +38,7 @@ export function App(): React.JSX.Element {
 
   // Selected customer for dedicated ledger view
   const [selectedCustomerId, setSelectedCustomerId] = useState<number | null>(null)
+  const [isAboutView, setIsAboutView] = useState<boolean>(false)
   const [customerToEdit, setCustomerToEdit] = useState<CustomerWithBalance | null>(null)
   const [customerToDelete, setCustomerToDelete] = useState<CustomerWithBalance | null>(null)
   const [customerForWhatsAppReminder, setCustomerForWhatsAppReminder] = useState<CustomerWithBalance | null>(null)
@@ -60,6 +62,11 @@ export function App(): React.JSX.Element {
     : null
 
   const handleBackToDirectory = (): void => {
+    setSelectedCustomerId(null)
+  }
+
+  const handleGoHome = (): void => {
+    setIsAboutView(false)
     setSelectedCustomerId(null)
   }
 
@@ -112,11 +119,17 @@ export function App(): React.JSX.Element {
         isLoading={isLoading}
         onRefresh={refreshData}
         onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenAbout={() => setIsAboutView(true)}
+        isAboutActive={isAboutView}
+        onGoHome={handleGoHome}
       />
 
       {/* Main Container Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-        {activeCustomer ? (
+        {isAboutView ? (
+          /* Dedicated About App & Developer View */
+          <AboutView onBack={() => setIsAboutView(false)} />
+        ) : activeCustomer ? (
           /* Dedicated Customer Ledger View (Phase 3) */
           <CustomerLedgerView
             customer={activeCustomer}
@@ -198,6 +211,24 @@ export function App(): React.JSX.Element {
         )}
       </main>
 
+      {/* Application Footer */}
+      <footer className="border-t border-border/60 py-3.5 px-4 text-xs text-muted-foreground bg-card/40 mt-auto">
+        <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2.5 text-center sm:text-start">
+          <p>
+            دفتر الشكك — برنامج مجاني لإدارة ديون وحسابات الآجل للمحلات والأنشطة التجارية
+          </p>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setIsAboutView(true)}
+              className="text-primary hover:underline font-bold transition-colors"
+            >
+              عن البرنامج والمطوّر
+            </button>
+          </div>
+        </div>
+      </footer>
+
       {/* Dialog for Editing Customer Details */}
       <EditCustomerDialog
         customer={customerToEdit}
@@ -228,6 +259,10 @@ export function App(): React.JSX.Element {
         onClose={() => setIsSettingsOpen(false)}
         dbStatus={dbStatus}
         onDataRestored={refreshData}
+        onOpenAbout={() => {
+          setIsSettingsOpen(false)
+          setIsAboutView(true)
+        }}
       />
 
       {/* Floating Toast Notification Center (Phase 4.3) */}

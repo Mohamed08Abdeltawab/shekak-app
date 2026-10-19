@@ -39,13 +39,15 @@ interface SettingsBackupDialogProps {
   onClose: () => void
   dbStatus: DbStatus | null
   onDataRestored: () => Promise<void> | void
+  onOpenAbout?: () => void
 }
 
 export function SettingsBackupDialog({
   isOpen,
   onClose,
   dbStatus,
-  onDataRestored
+  onDataRestored,
+  onOpenAbout
 }: SettingsBackupDialogProps): React.JSX.Element {
   // Local Backup & Restore state
   const [isBackingUp, setIsBackingUp] = useState(false)
@@ -906,6 +908,35 @@ export function SettingsBackupDialog({
               </div>
             )}
           </div>
+
+          {/* Section: About App & Developer Link */}
+          {onOpenAbout && (
+            <div className="p-3.5 rounded-xl border border-primary/20 bg-primary/5 flex items-center justify-between gap-3 shadow-2xs">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-lg bg-primary/10 text-primary">
+                  <User className="h-4 w-4" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-bold text-foreground">عن البرنامج والمطوّر</h4>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                    تعرّف على فكرة البرنامج، مطوّر التطبيق، وقنوات التواصل والدعم
+                  </p>
+                </div>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  onClose()
+                  onOpenAbout()
+                }}
+                className="h-8 px-3 text-xs font-bold gap-1.5 border-primary/30 text-primary hover:bg-primary/10 hover:border-primary/50 shrink-0"
+              >
+                <span>عرض التفاصيل</span>
+              </Button>
+            </div>
+          )}
         </div>
       </DialogContent>
     </Dialog>
